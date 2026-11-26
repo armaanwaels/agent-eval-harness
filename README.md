@@ -1,0 +1,20 @@
+# agent-eval-harness
+
+A multi-turn agent evaluation harness that can also serve as a training reward, with a grader-attack audit.
+
+**Status: work in progress.** Daily work lands on the `autopilot` branch. The slice list is in `AUTOPILOT/PLAN.md` and the daily record is in `AUTOPILOT/LOG.md` on that branch. `main` holds reviewed work only.
+
+## What is being built
+
+1. Versioned multi-turn tool-using tasks, each with a deterministic checker where possible. The starting point is the 32-task eval in [multi-agent-research-orchestrator](https://github.com/armaanwaels/multi-agent-research-orchestrator).
+2. A fixed train and held-out split, with checkers exposed as reward functions.
+3. An isolated grader: the agent under test runs in a sandbox and cannot read or change the checker, the tests or the hidden answers.
+4. Grader-attack tasks that try known cheats (editing tests, reading hidden answers, hard-coding outputs, tampering with the checker), and a report of whether each is caught with naive grading and with isolated grading.
+5. Judge calibration code: agreement between an LLM judge and human labels (Cohen's kappa) with bootstrap confidence intervals.
+6. A failure taxonomy, CI regression gates, and cost and latency tracking per backend.
+7. Scripts that turn recorded failures into a training dataset for post-training a small open model, and scripts that compare held-out results before and after.
+8. A scripted fake agent, so every test runs on CPU with no network and no API key.
+
+## Results
+
+None yet. This README will state only numbers that come from result files committed in this repository.
