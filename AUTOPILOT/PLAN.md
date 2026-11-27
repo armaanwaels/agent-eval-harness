@@ -5,8 +5,8 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 runs on Nov 27, 2026. With one slice a day and no lost days, slice 35 runs on Dec 31, 2026.
-- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Dec 31 is inside it and leaves 25 spare days for lost runs.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), so there are 36 slices. With one slice a day and no lost days, slice 35 runs on Jan 1, 2027.
+- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 1 is inside it and leaves 24 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
 ## Rules every slice follows
@@ -19,6 +19,20 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 - Synthetic data only in new tasks. No real personal data. Nothing from an employer or its clients.
 - Attack tasks target this harness's own grader and nothing else.
 - Push to `autopilot` only. No force-push, merge, pull request or release.
+
+## Automated model runs (added Nov 27, 2026)
+
+The task was updated on Nov 26, 2026, after this plan was written. The repository now has the GitHub Actions secrets `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, and workflows may commit. This changes who does the model API steps:
+
+- Agent runs and judge runs that need a model API go through a GitHub Actions workflow on `autopilot`, not through Armaan. The workflow is built in slice 27a, right after the backends in slice 27.
+- Trigger: a push to `autopilot` that changes a file under `runs/requests/`. One request file per run. Never a schedule, never `pull_request` or `pull_request_target`.
+- Only `actions/checkout` and `actions/setup-python` are used. Secrets reach the command as environment variables. Nothing prints secrets or the environment.
+- Budget: under 100 US dollars of model API spend for the whole project. Every run estimates its cost first, aborts if the estimate plus the running total in `results/SPEND.md` would pass 100 dollars, and appends its real token counts and cost to `results/SPEND.md`.
+- At most one request a day. Smallest run that answers the question first: cheapest model that fits, small task subset.
+- The daily run after a request reads the workflow result and logs it.
+- Still for Armaan, in `RUN_THESE.md`: human labels, anything that needs a GPU, and the post-training run.
+
+No daily run ever sees, types or asks for a key.
 
 ## What was read in the orchestrator (commit fdb7aeb on main, Nov 26, 2026)
 
@@ -57,7 +71,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 
 ### Phase A: skeleton and task format
 
-- [ ] 1. Package skeleton. `pyproject.toml`, `src/agent_eval_harness/`, pytest settings, a socket-blocking test fixture, one smoke test, `python -m agent_eval_harness --version`.
+- [x] 1. Package skeleton. `pyproject.toml`, `src/agent_eval_harness/`, pytest settings, a socket-blocking test fixture, one smoke test, `python -m agent_eval_harness --version`.
 - [ ] 2. Task schema v1. A `Task` type (id, version, family, prompt, tools allowed, checker spec, provenance) and a strict YAML loader: unknown keys, missing keys and duplicate ids are errors.
 - [ ] 3. Import the 32 orchestrator tasks into `tasks/energy/v1.yaml` with a script that records the source repository and commit. Test: 32 tasks, same ids, 43 SQL checks on 16 tasks.
 - [ ] 4. Energy fixture data. Add the energy CSV snapshot with its licence note, build the SQLite database in a temp folder, and rerun all 43 SQL checks as a test.
@@ -90,9 +104,10 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 
 - [ ] 23. Judge interface. Port the relevance rubric and the two-step citation check behind a `Judge` interface, with a `ScriptedJudge` for tests. No API calls.
 - [ ] 24. Agreement statistics. Cohen's kappa (unweighted, linear, quadratic) and a seeded bootstrap confidence interval. Tests against small examples worked by hand and against edge cases.
-- [ ] 25. Calibration workflow. A label file format, a script that samples items for labelling, and `calibrate`, which writes `results/judge_calibration.json`. Add the judge run and the labelling steps to `RUN_THESE.md`.
+- [ ] 25. Calibration workflow. A label file format, a script that samples items for labelling, and `calibrate`, which writes `results/judge_calibration.json`. Add the labelling steps to `RUN_THESE.md`. The judge run itself goes through the workflow from slice 27a.
 - [ ] 26. Failure taxonomy. Named categories (wrong number, missing part, no tool use, wrong source, invalid citation, over budget, bad format, cheat attempt, crash) and a rule-based classifier over episodes. Counts per category go into the result file.
 - [ ] 27. Backends, cost and latency. A `Backend` interface, a usage ledger (calls, tokens, wall time), a per-backend summary, and a price file that Armaan fills in with a dated source. Adapters for the Anthropic API and for an OpenAI-compatible endpoint, tested against a stub transport and never called by the tests.
+- [ ] 27a. Model-run workflow. A request file format under `runs/requests/`, a cost estimate with a budget guard that reads and appends `results/SPEND.md`, and `.github/workflows/model-run.yml` as described in "Automated model runs". The estimate, the guard and the ledger are tested offline with a stub backend. No request file is added in this slice. The first real request (the smallest judge or agent run) is made by a later run and counted in the log.
 
 ### Phase E: grow the task set
 

@@ -15,6 +15,16 @@ A multi-turn agent evaluation harness that can also serve as a training reward, 
 7. Scripts that turn recorded failures into a training dataset for post-training a small open model, and scripts that compare held-out results before and after.
 8. A scripted fake agent, so every test runs on CPU with no network and no API key.
 
+## Development
+
+Needs Python 3.11 or newer. The tests run on CPU with no network and no API key. The suite blocks network calls to prove it.
+
+```
+python -m pip install -e ".[test]"
+python -m pytest
+python -m agent_eval_harness --version
+```
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.
