@@ -68,3 +68,43 @@ Slice 2: task schema v1. A `Task` type and a strict YAML loader where unknown ke
 **What Armaan must do**
 
 Nothing.
+
+## Nov 28, 2026: slice 2 (task schema v1)
+
+**What was done**
+
+- `src/agent_eval_harness/tasks.py`: the types `Task`, `Provenance` and `TaskSet`, and the loaders `parse_task_file` (text), `load_task_file` (one file) and `load_tasks` (several files).
+- A task has: id, version, family, prompt, tools, checker spec, provenance and optional tags. Family and version are set once per file. Provenance can be set once per file and replaced per task. Every task must end up with one.
+- The loader is strict. Each of these raises `TaskFormatError` with the file name and the task position: an unknown key, a missing key, the same id twice (in one file or across files loaded together), the same key twice in one YAML mapping (plain PyYAML keeps the last one and says nothing), and a wrong type or shape.
+- The checker spec is grader-side data and can hold reference answers. `Task.agent_view()` returns only id, family, version, prompt and tools. The checker is also left out of `repr`, and it is read-only after loading. `Task.to_dict()` returns everything as plain JSON data for the grader side and for the content hash in slice 12.
+- Inside a checker only data that JSON can hold is allowed: no dates, no numbers that are not finite, no keys that are not text, no structure that contains itself.
+- `tasks/README.md` describes the format with one example. A test loads that example, so the notes cannot drift from the code.
+- `pyproject.toml`: PyYAML 6 or newer is now a dependency. A test checks that it is declared.
+- README: one line that points to `tasks/README.md`.
+
+**Tests run**
+
+- The new tests were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.tasks'`.
+- `python -m pytest` on Python 3.13: 104 passed (14 from slice 1, 90 new).
+- Fresh virtual environments with `pip install -e ".[test]"` on Python 3.11 and 3.13: 104 passed on each, with PyYAML 6.0.4.
+- To check that the tests can fail, the loader was broken on purpose in 9 ways, one at a time (no duplicate key check, no unknown key check, no missing key check, no duplicate id check in a file, none across files, checker shown in `repr`, checker not frozen, checker added to the agent view, no plain data check). The suite failed each time. The file was put back and compared byte for byte with the original before the commit.
+
+**Size of this slice**
+
+On the large side: 451 lines in `tasks.py` and 507 lines of tests, most of them one-line cases in two tables. The quickest way to review it is to read `tasks/README.md` first (91 lines), then `parse_task_file` and `_task` at the bottom of `tasks.py`.
+
+**Notes for the next slices**
+
+- How the orchestrator keys map to this schema in slice 3: `question` becomes `prompt`, `sources` becomes `tools` plus `source:` tags, and `reference` and `checks` go inside `checker`. The checker type name for the imported tasks is chosen in slice 3.
+- The id rule (up to 80 letters, digits, dots, dashes and underscores) was written without reading the 32 orchestrator ids again. Slice 3 checks them against it. If an id does not fit, the rule is widened there with a test. Ids are not renamed.
+- The loader does not check that tools and checker types exist. The tool registry (slice 5) and the checker registry (slices 9 and 10) add those checks.
+- YAML reads the bare words `on`, `off`, `yes` and `no` as true or false, also when used as keys. The loader reports such a key inside a checker and says to quote it.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+
+**Next slice**
+
+Slice 3: import the 32 orchestrator tasks into `tasks/energy/v1.yaml` with a script that records the source repository and commit. Test: 32 tasks, same ids, 43 SQL checks on 16 tasks.
+
+**What Armaan must do**
+
+Nothing.

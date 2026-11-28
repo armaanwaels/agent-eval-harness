@@ -25,6 +25,8 @@ python -m pytest
 python -m agent_eval_harness --version
 ```
 
+The task file format is described in `tasks/README.md`.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.

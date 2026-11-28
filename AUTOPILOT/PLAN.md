@@ -72,7 +72,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 ### Phase A: skeleton and task format
 
 - [x] 1. Package skeleton. `pyproject.toml`, `src/agent_eval_harness/`, pytest settings, a socket-blocking test fixture, one smoke test, `python -m agent_eval_harness --version`.
-- [ ] 2. Task schema v1. A `Task` type (id, version, family, prompt, tools allowed, checker spec, provenance) and a strict YAML loader: unknown keys, missing keys and duplicate ids are errors.
+- [x] 2. Task schema v1. A `Task` type (id, version, family, prompt, tools allowed, checker spec, provenance) and a strict YAML loader: unknown keys, missing keys and duplicate ids are errors.
 - [ ] 3. Import the 32 orchestrator tasks into `tasks/energy/v1.yaml` with a script that records the source repository and commit. Test: 32 tasks, same ids, 43 SQL checks on 16 tasks.
 - [ ] 4. Energy fixture data. Add the energy CSV snapshot with its licence note, build the SQLite database in a temp folder, and rerun all 43 SQL checks as a test.
 - [ ] 5. Tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, single SELECT). Every call is recorded with its arguments, result and duration.
