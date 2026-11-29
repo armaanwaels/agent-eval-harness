@@ -3,7 +3,36 @@
 One folder per task family, one file per version: `tasks/<family>/v<version>.yaml`.
 A changed task means a new version file. Old versions stay as they are.
 
-No task files are here yet. The 32 imported tasks arrive with slice 3 of `AUTOPILOT/PLAN.md`.
+## Task files so far
+
+| File | Tasks | Origin | Checker type |
+|---|---|---|---|
+| `energy/v1.yaml` | 32 | imported from the orchestrator, commit `fdb7aeb` | `reference_answer` |
+
+`energy/v1.yaml` is written by `scripts/import_orchestrator_tasks.py` from the source copy in
+`data/orchestrator/` (see the README there). Do not edit it by hand. The test suite rebuilds it
+and checks that the bytes match.
+
+How the orchestrator keys were mapped:
+
+| Orchestrator key | Here |
+|---|---|
+| `question` | `prompt`, unchanged |
+| `sources` | `tools` (below) and one `source:<type>` tag per source, in the same order |
+| `reference` | `checker.reference` |
+| `checks` (`sql`, `expect`) | `checker.sql_checks`, an empty list when there are none |
+
+| Source type | Tools |
+|---|---|
+| `sql` | `run_sql` |
+| `docs` | `search_docs`, `read_doc` |
+| `web` | `search_web`, `read_article` |
+| `arxiv` | `search_papers` |
+| `wikipedia` | `search_wikipedia`, `read_wikipedia` |
+
+The checker type `reference_answer` holds the reference answer and the SQL checks. It grades
+nothing. The SQL checks test the reference answers against the data, not an agent's answer.
+Checkers that grade an agent's answer arrive with slices 9 and 10, in a new version of the file.
 
 ## Format (schema version 1)
 

@@ -108,3 +108,43 @@ Slice 3: import the 32 orchestrator tasks into `tasks/energy/v1.yaml` with a scr
 **What Armaan must do**
 
 Nothing.
+
+## Nov 29, 2026: slice 3 (import the 32 orchestrator tasks)
+
+**What was done**
+
+- Read `evals/tasks.yaml` from `armaanwaels/multi-agent-research-orchestrator` at commit `fdb7aeb737dd4f2755e6163f50142f5ec0e8e7fb` through a plain read-only clone. Nothing was written to that repository.
+- `data/orchestrator/tasks_fdb7aeb.yaml`: an unchanged copy of that file (sha256 `bf6f5e70...3fec`), with a `README.md` that gives the licence (MIT, Armaan's own repository), the hash and the rebuild command. The copy lets the import be checked offline.
+- `src/agent_eval_harness/import_orchestrator.py` and the thin wrapper `scripts/import_orchestrator_tasks.py`. The importer refuses unknown keys, missing keys, unknown or repeated source types, a repeated id, a repeated YAML key, a non-number `expect` and a short commit id. It writes the same bytes every time and loads its own output with the strict loader before returning it. `--check` compares with the committed file and writes nothing. Without `--force` it does not overwrite.
+- `tasks/energy/v1.yaml`: 32 tasks. The header records the source repository, the full commit, the path and the sha256 of the source.
+- Mapping: `question` to `prompt` unchanged, `sources` to tools plus `source:<type>` tags, `reference` and `checks` into a checker of type `reference_answer`. That type holds data and grades nothing. The table is in `tasks/README.md`.
+- Tool names per source: `sql` run_sql; `docs` search_docs, read_doc; `web` search_web, read_article; `arxiv` search_papers; `wikipedia` search_wikipedia, read_wikipedia. The first five follow slices 5 and 6. The two Wikipedia names are new and are used only by the 4 tasks that cannot run offline.
+- All 32 ids fit the id rule from slice 2, so the rule did not change.
+
+**Plan change**
+
+Slice 6 said to tag the 4 Wikipedia tasks as not runnable offline. Adding a tag would change `tasks/energy/v1.yaml`, which would need a new version file. Slice 6 now decides "not runnable offline" in code from the existing `source:wikipedia` tag. Nothing else in the plan moved.
+
+**Tests run**
+
+- The new tests were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.import_orchestrator'`.
+- The tests check, on the committed file: 32 tasks, the same ids in the same order as the source copy, 43 SQL checks on 16 tasks, source tags docs 17, sql 16, web 12, arxiv 6, wikipedia 4, 22 tasks with two or more sources, prompt, reference and checks equal to the source, provenance, the source hash in the header, no reference text or expected value in any agent view, and that a fresh import gives the same bytes. They also cover the importer's refusals and the command line.
+- `python -m pytest` on Python 3.13: 136 passed (104 before, 32 new).
+- Fresh virtual environments with `pip install -e ".[test]"` on Python 3.11 and 3.13: 136 passed on each.
+- To check the tests can fail, the importer was broken on purpose in 10 ways, one at a time. 8 made the suite fail. The other 2 showed gaps: a tool de-duplication step that could never run (removed, with a test that the tool groups do not overlap) and stripping spaces from the prompt (a new test keeps the question exactly as written; the same break now fails). The file was restored and compared with the saved copy.
+
+**Size of this slice**
+
+About 540 lines in all: 226 in the importer, 262 of tests, plus `tasks/energy/v1.yaml` (620 generated lines, best read through `tasks/README.md`). Quickest review: the mapping tables in `tasks/README.md`, then `_convert_item` and `convert` in the importer.
+
+**Notes**
+
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+
+**Next slice**
+
+Slice 4: energy fixture data. Add the energy CSV snapshot with its licence note, build the SQLite database in a temp folder, and rerun all 43 SQL checks as a test.
+
+**What Armaan must do**
+
+Nothing.

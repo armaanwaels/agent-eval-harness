@@ -25,7 +25,7 @@ python -m pytest
 python -m agent_eval_harness --version
 ```
 
-The task file format is described in `tasks/README.md`.
+The task file format is described in `tasks/README.md`. The first task set, `tasks/energy/v1.yaml`, holds the 32 orchestrator tasks, imported unchanged with their reference answers.
 
 ## Results
 
