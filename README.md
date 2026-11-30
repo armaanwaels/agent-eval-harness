@@ -25,7 +25,7 @@ python -m pytest
 python -m agent_eval_harness --version
 ```
 
-The task file format is described in `tasks/README.md`. The first task set, `tasks/energy/v1.yaml`, holds the 32 orchestrator tasks, imported unchanged with their reference answers.
+The task file format is described in `tasks/README.md`. The first task set, `tasks/energy/v1.yaml`, holds the 32 orchestrator tasks, imported unchanged with their reference answers. The energy data behind their SQL checks, with its licence note, is in `data/energy/`; `python scripts/check_energy_sql.py` rebuilds the database in a temporary folder and reruns those checks.
 
 ## Results
 

@@ -148,3 +148,39 @@ Slice 4: energy fixture data. Add the energy CSV snapshot with its licence note,
 **What Armaan must do**
 
 Nothing.
+
+## Nov 30, 2026: slice 4 (energy fixture data)
+
+**What was done**
+
+- `data/energy/owid_energy.csv`: an unchanged copy of `data/owid_energy.csv` from the orchestrator at commit `fdb7aeb737dd4f2755e6163f50142f5ec0e8e7fb`, read through a plain read-only clone. Nothing was written to that repository. sha256 `5054afca...a844`, the same for the working copy and for `git show fdb7aeb:data/owid_energy.csv`. 7,636 rows, 27 columns, years 2000 to 2025, 309 countries and regions, one row per country and year.
+- `data/energy/README.md`: where the file comes from, its hash, and the licence note. The licence text is quoted from the OWID energy-data README as read today: CC BY 4.0 with credit, and third-party data keeps its own terms. The orchestrator's fetch script does not record the upstream date or commit, so the README says the upstream version is not known and the copy is pinned by hash.
+- `.gitattributes`: the CSV is marked `-text`. It has CRLF line endings, and without this a checkout with line ending conversion would change the bytes and the hash.
+- `src/agent_eval_harness/energy_data.py`: `verify_snapshot`, `build_database` and `run_sql_checks`, plus `main`. The table, column names and column types match the orchestrator's `build_database`, and the tolerance is the orchestrator's 1e-6, so the 43 checks mean the same here. Stricter than the orchestrator: every cell is parsed in Python first (a non-number, a non-finite number, a padded number, a bad year, an empty country, a wrong row length and a repeated country and year are errors), the whole CSV is checked before the database file is created, an existing database is never overwritten, the (country, year) index is unique, and checks run on a read-only connection and must return exactly one row with one numeric column.
+- `scripts/check_energy_sql.py`: builds the database in a temporary folder and reruns every check. Exit 0 when all pass, 1 when one fails, 2 when the snapshot hash or a task file is wrong.
+- One line each in `README.md` and `data/orchestrator/README.md` pointing to `data/energy/`.
+
+**Tests run**
+
+- The new tests were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.energy_data'`.
+- The 43 SQL checks of `tasks/energy/v1.yaml` on 16 tasks all pass against the database built in a temp folder. `python scripts/check_energy_sql.py` prints `32 tasks, 43 SQL checks, 0 failures`. These checks test the reference answers against the data, not an agent.
+- `python -m pytest` on Python 3.13: 171 passed (136 before, 35 new).
+- Fresh virtual environments with `pip install -e ".[test]"` on Python 3.11 and 3.13: 171 passed on each.
+- To check that the tests can fail, the module was broken on purpose in 8 ways, one at a time (looser tolerance, writable connection, no repeated row check, no padded number check, no finite check, overwriting allowed, several rows allowed, text accepted as a number). The suite failed each time. Two tests were added during this step because the first version of the suite did not catch two of the breaks: a padded number cell, and a check that the refused write failed because the connection is read-only. The module was restored and compared byte for byte with the saved copy.
+
+**Size of this slice**
+
+233 lines in `energy_data.py`, 258 lines of tests, a 25-line script and a 51-line data README. The CSV is 1.2 MB of data and is checked by hash, not by reading it. Quickest review: `data/energy/README.md`, then `build_database` and `_check` in `energy_data.py`.
+
+**Notes**
+
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The other orchestrator data files (EIA docs, web articles, arXiv abstracts) come with slice 6, each with its own licence note.
+
+**Next slice**
+
+Slice 5: tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, single SELECT). Every call is recorded with its arguments, result and duration.
+
+**What Armaan must do**
+
+Nothing.

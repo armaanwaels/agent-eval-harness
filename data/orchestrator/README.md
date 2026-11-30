@@ -8,7 +8,7 @@ at commit `fdb7aeb737dd4f2755e6163f50142f5ec0e8e7fb`.
 - Licence: MIT, copyright 2026 Armaan Waels (the `LICENSE` file of that repository).
 - The reference answers in it quote figures from Our World in Data (CC BY 4.0) and the
   U.S. Energy Information Administration (U.S. government work), as described in that
-  repository. The data files themselves arrive with slice 4.
+  repository. The energy CSV that the SQL checks run against is in `data/energy/`.
 
 It is kept here so that `tasks/energy/v1.yaml` can be rebuilt and checked offline:
 
