@@ -184,3 +184,39 @@ Slice 5: tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, s
 **What Armaan must do**
 
 Nothing.
+
+## Dec 1, 2026: slice 5 (tool layer and `run_sql`)
+
+**What was done**
+
+- `src/agent_eval_harness/tools.py`: a `Tool` base class (name, description, typed `Param`s, `run`), a `ToolRegistry`, and a `ToolBox` that holds the tools one task allows and records every call as a `ToolCall`: index, tool, arguments, ok, result, error, error kind and duration. The clock can be swapped, so tests check durations exactly.
+- `ToolBox.call` never raises because of what the agent sent. Each bad call is recorded with one of five error kinds: `unknown_tool`, `not_allowed`, `bad_arguments` (not a mapping, unknown or missing keys, wrong type; a bool is not an integer or number, and a number must be finite), `tool_error` (the tool refused, message meant for the agent) and `crash` (any other exception, or a result JSON cannot hold). A crash keeps only the exception type, so a bug cannot leak grader-side text into the record. Slice 26 reads these kinds.
+- The record holds copies made through JSON. Changing the caller's arguments or the returned data later does not change it.
+- `ToolRegistry.unknown_tools(task)` lists the tools a task names that are not registered. This is the tool check that slice 2 left for the registry.
+- `src/agent_eval_harness/sql_tool.py`: `run_sql`, one read-only SELECT. Four layers, each tested on its own: a first-word check (SELECT or WITH) and Python's one-statement rule; a read-only connection with `query_only` on; an authorizer that allows only reading and denies `load_extension` by name; and a step limit that stops a runaway query. The step limit counts SQLite steps, not seconds, so it gives the same answer on every machine. Results are column names, rows (at most 50 by default) and a `truncated` flag. Non-finite numbers and blobs are turned into text so the result is plain JSON. The tool description lists the tables and columns, read from the database.
+
+**Tests run**
+
+- The new tests were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.sql_tool'`.
+- `tests/test_tools.py` sends all 43 SQL checks of `tasks/energy/v1.yaml` through `run_sql` on the energy database and gets each expected value back within 1e-6. Other tests cover the five error kinds, argument types, the record format, 16 kinds of refused statements (writes, ATTACH, PRAGMA, VACUUM, BEGIN, two statements, WITH ... DELETE, empty), that the database file is byte for byte unchanged after refused writes, and the step limit.
+- `python -m pytest` on Python 3.13: 239 passed (171 before, 68 new).
+- Fresh virtual environments with `pip install -e ".[test]"` on Python 3.11 and 3.13: 239 passed on each.
+- To check that the tests can fail, the code was broken on purpose in 21 ways, one at a time. 16 made the suite fail at once. 5 did not, and each showed a gap that is now closed: the `query_only` setting and the read-only file mode each covered for the other (a new test turns `query_only` off and checks the file mode still refuses), the `load_extension` rule was covered by SQLite's own default (a new test checks the authorizer rules directly), the first-word check was covered by the authorizer (new tests check its message), and stripping a trailing semicolon did nothing that SQLite does not already do (removed). The runaway-query test uses a finite query, so a missing step limit fails it instead of hanging it. The files were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+243 lines in `tools.py`, 142 in `sql_tool.py`, about 500 lines of tests (many are one-line table cases). Quickest review: the docstrings at the top of both modules, then `ToolBox._run` and `SqlTool.run`.
+
+**Notes**
+
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- How a `ToolCall` is shown to the agent (the observation text) is decided in slice 7 with the transcript format.
+- The tool argument is named `query`. The fake agent scripts in slice 8 use that name.
+
+**Next slice**
+
+Slice 6: remaining offline tools on fixtures (`search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`) with plain keyword search, and the 4 `source:wikipedia` tasks marked not runnable offline in code.
+
+**What Armaan must do**
+
+Nothing.

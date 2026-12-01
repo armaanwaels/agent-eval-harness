@@ -75,7 +75,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 2. Task schema v1. A `Task` type (id, version, family, prompt, tools allowed, checker spec, provenance) and a strict YAML loader: unknown keys, missing keys and duplicate ids are errors.
 - [x] 3. Import the 32 orchestrator tasks into `tasks/energy/v1.yaml` with a script that records the source repository and commit. Test: 32 tasks, same ids, 43 SQL checks on 16 tasks.
 - [x] 4. Energy fixture data. Add the energy CSV snapshot with its licence note, build the SQLite database in a temp folder, and rerun all 43 SQL checks as a test.
-- [ ] 5. Tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, single SELECT). Every call is recorded with its arguments, result and duration.
+- [x] 5. Tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, single SELECT). Every call is recorded with its arguments, result and duration.
 - [ ] 6. Remaining offline tools on fixtures: `search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`, using plain keyword search so results never change. Treat the 4 tasks tagged `source:wikipedia` as not runnable offline (decided in code from the tag, so `tasks/energy/v1.yaml` does not change) and add the snapshot command to `RUN_THESE.md`.
 
 ### Phase B: episodes, the fake agent, checkers and rewards
