@@ -24,7 +24,7 @@ Each entry below is a placeholder. It becomes a real entry, with commands and ex
 
 | Step | Needs | Added by slice | Output files it will produce |
 |---|---|---|---|
-| Snapshot the Wikipedia pages used by 4 imported tasks | network | 6 | `data/wikipedia/*.json` |
+| Snapshot the Wikipedia pages used by 4 imported tasks (t13, t14, t25, t28) | network | 6a | `data/wikipedia/*.json` |
 | Run the agent in a container instead of a plain process (optional) | Docker | 17 | none; it is a stronger way to run the same audit |
 | Label the same sample by hand | about an hour of your time | 25 | `labels/human_v1.csv` |
 | Fill in the price file | a dated price page for each backend | 27 | `config/prices.yaml` |

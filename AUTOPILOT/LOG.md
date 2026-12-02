@@ -220,3 +220,48 @@ Slice 6: remaining offline tools on fixtures (`search_docs`, `read_doc`, `search
 **What Armaan must do**
 
 Nothing.
+
+## Dec 2, 2026: slice 6 (offline search and read tools)
+
+**What was done**
+
+- Copied three text snapshots from the orchestrator at commit `fdb7aeb737dd4f2755e6163f50142f5ec0e8e7fb` through a plain read-only clone. Nothing was written to that repository. Each file was compared with `git show fdb7aeb:<path>` and is unchanged:
+  - `data/eia/docs/`: the 30 EIA "Energy Explained" pages, with a `SHA256SUMS` file listing each page.
+  - `data/eia/web_fixture.jsonl`: the 40 EIA "Today in Energy" articles that stand in for web search.
+  - `data/arxiv/arxiv_abstracts.jsonl`: the 242 arXiv abstracts.
+- `data/eia/README.md` and `data/arxiv/README.md`: source, hashes and licence. The licence lines are quoted from the EIA "Copyrights and Reuse" page (public domain, with an acknowledgment that gives the date) and the arXiv licence page (CC0 for metadata, which includes title, author and abstract), both read today. `.gitattributes` marks the new files `-text` so the hashes hold on every checkout.
+- `src/agent_eval_harness/text_search.py`: BM25 keyword search with the orchestrator's tokenizer, stop words and parameters. Equal scores keep document order, so results never change.
+- `src/agent_eval_harness/corpora.py`: loaders that check the pinned hash first, then every record (header and Source line of each page, exact keys, non-empty strings, unique URLs and ids, arXiv URL and date shape), and raise `CorpusError`. A page added to or missing from the docs folder is an error. Only a page's own Source line is dropped from search sections; lines like "Source: NASA" inside a section stay.
+- `src/agent_eval_harness/fixture_tools.py`: `search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`. Searches take `query` and an optional `k` (1 to 10), return hits best first with scores rounded to 4 places, and cut snippets at 1200 characters with a `truncated` flag. `read_doc` takes `doc_id`, `start` and `length` (up to 8000). `read_article` reads only fixture URLs. Bad input is a `ToolError` for the agent.
+- `runnable_offline(task)` decides from the `source:` tags. 28 of the 32 energy tasks run offline. Not runnable: t13-germany-coal, t14-uk-coal, t25-capacity-factor, t28-iceland. `offline_registry(data_dir, db_path)` registers `run_sql` and the five tools; every runnable task finds all its tools there.
+- README: two sentences on the new tools and data.
+
+**Plan change**
+
+Slice 6 was split. The Wikipedia snapshot script, the offline Wikipedia tools and the exact snapshot command for `RUN_THESE.md` are now slice 6a, done next. A snapshot fetcher needs its own tests against a stub, and adding it here would have pushed the slice past a 15 minute review. That makes 37 slices; with no lost days slice 35 lands on Jan 2, 2027, inside the window. The `RUN_THESE.md` row now points to slice 6a and names the 4 tasks.
+
+One difference from the orchestrator: it ranked arXiv abstracts with embeddings. Here `search_papers` uses the same keyword search as the other tools, so no model is needed and results are fixed. Written in `fixture_tools.py` and `data/arxiv/README.md`.
+
+**Tests run**
+
+- The new tests were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.text_search'`.
+- `python -m pytest` on Python 3.13: 325 passed (239 before, 86 new).
+- Fresh virtual environments with `pip install -e ".[test]"` on Python 3.11 and 3.13: 325 passed on each.
+- To check that the tests can fail, the code was broken on purpose in 18 ways, one at a time. 16 made the suite fail. 2 did not: search snippets taken from the wrong text, and scores not rounded. Two tests were added for those, and both breaks now fail the suite. The package was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+60 lines in `text_search.py`, 232 in `corpora.py`, 200 in `fixture_tools.py`, about 610 lines of tests (many are one-line table cases), two data READMEs. The data files (about 750 KB) are checked by hash, not by reading. Quickest review: the docstrings of `fixture_tools.py` and `corpora.py`, then `_parse_doc` and `_SearchTool.run`.
+
+**Notes**
+
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- Snippets are cut at a fixed length here. How long an observation the agent sees in total is decided with the transcript format in slice 7.
+
+**Next slice**
+
+Slice 6a: Wikipedia snapshot script (tested against a stub fetcher), offline `search_wikipedia` and `read_wikipedia` on the snapshot, and the exact command in `RUN_THESE.md`.
+
+**What Armaan must do**
+
+Nothing.

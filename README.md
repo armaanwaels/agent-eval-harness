@@ -27,7 +27,7 @@ python -m agent_eval_harness --version
 
 The task file format is described in `tasks/README.md`. The first task set, `tasks/energy/v1.yaml`, holds the 32 orchestrator tasks, imported unchanged with their reference answers. The energy data behind their SQL checks, with its licence note, is in `data/energy/`; `python scripts/check_energy_sql.py` rebuilds the database in a temporary folder and reruns those checks.
 
-Tools live in `src/agent_eval_harness/tools.py` (interface, registry, and a record of every call with its arguments, result or error, and duration). The first tool, `run_sql` in `sql_tool.py`, runs one read-only SELECT.
+Tools live in `src/agent_eval_harness/tools.py` (interface, registry, and a record of every call with its arguments, result or error, and duration). The first tool, `run_sql` in `sql_tool.py`, runs one read-only SELECT. The offline search and read tools (`search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`) are in `fixture_tools.py`. They use plain keyword search over committed text snapshots, described with their licences in `data/eia/` and `data/arxiv/`. 28 of the 32 energy tasks can run offline; the other 4 need Wikipedia, which has no snapshot yet.
 
 ## Results
 

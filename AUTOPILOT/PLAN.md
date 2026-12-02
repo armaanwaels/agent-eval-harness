@@ -5,8 +5,8 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), so there are 36 slices. With one slice a day and no lost days, slice 35 runs on Jan 1, 2027.
-- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 1 is inside it and leaves 24 spare days for lost runs.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below) and slice 6a on Dec 2 (slice 6 split), so there are 37 slices. With one slice a day and no lost days, slice 35 runs on Jan 2, 2027.
+- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 2 is inside it and leaves 23 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
 ## Rules every slice follows
@@ -76,7 +76,8 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 3. Import the 32 orchestrator tasks into `tasks/energy/v1.yaml` with a script that records the source repository and commit. Test: 32 tasks, same ids, 43 SQL checks on 16 tasks.
 - [x] 4. Energy fixture data. Add the energy CSV snapshot with its licence note, build the SQLite database in a temp folder, and rerun all 43 SQL checks as a test.
 - [x] 5. Tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, single SELECT). Every call is recorded with its arguments, result and duration.
-- [ ] 6. Remaining offline tools on fixtures: `search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`, using plain keyword search so results never change. Treat the 4 tasks tagged `source:wikipedia` as not runnable offline (decided in code from the tag, so `tasks/energy/v1.yaml` does not change) and add the snapshot command to `RUN_THESE.md`.
+- [x] 6. Remaining offline tools on fixtures: `search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`, using plain keyword search so results never change. Treat the 4 tasks tagged `source:wikipedia` as not runnable offline (decided in code from the tag, so `tasks/energy/v1.yaml` does not change). The snapshot command moved to slice 6a (split on Dec 2, 2026).
+- [ ] 6a. Wikipedia snapshot. A script that fetches the pages the 4 `source:wikipedia` tasks need into `data/wikipedia/` with title, revision id, retrieval date and licence (tested offline against a stub fetcher), offline `search_wikipedia` and `read_wikipedia` tools that read the snapshot when it exists, and the exact snapshot command in `RUN_THESE.md`.
 
 ### Phase B: episodes, the fake agent, checkers and rewards
 

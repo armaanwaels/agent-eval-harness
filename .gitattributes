@@ -1,2 +1,5 @@
 # Data snapshots are checked by sha256, so git must store and check them out byte for byte.
 data/energy/*.csv -text
+data/eia/docs/* -text
+data/eia/*.jsonl -text
+data/arxiv/*.jsonl -text
