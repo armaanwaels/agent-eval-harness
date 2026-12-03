@@ -293,7 +293,7 @@ Nothing.
 
 **Size of this slice**
 
-On the large side: 390 lines in `wikipedia.py` (about a third is the docstring and the record checks), about 95 new lines in `fixture_tools.py`, about 570 lines of tests (many are one-line table cases). Quickest review: the docstring of `wikipedia.py`, then `snapshot` and `load_wikipedia`, then the two tool classes in `fixture_tools.py`.
+On the large side: 399 lines in `wikipedia.py` (about a third is the docstring and the record checks), about 95 new lines in `fixture_tools.py`, about 570 lines of tests (many are one-line table cases). Quickest review: the docstring of `wikipedia.py`, then `snapshot` and `load_wikipedia`, then the two tool classes in `fixture_tools.py`.
 
 **Notes**
 
