@@ -3,3 +3,4 @@ data/energy/*.csv -text
 data/eia/docs/* -text
 data/eia/*.jsonl -text
 data/arxiv/*.jsonl -text
+data/wikipedia/* -text

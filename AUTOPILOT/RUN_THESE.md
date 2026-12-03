@@ -8,7 +8,45 @@ Never paste a key into this repository or into a chat. Set keys as environment v
 
 ## Ready to run now
 
-Nothing that needs you. Optional, on any machine with Python 3.11 or newer, to see the tests pass:
+### 1. Wikipedia snapshot for 4 energy tasks (added Dec 3, 2026, slice 6a)
+
+Needs: network access to en.wikipedia.org, Python 3.11 or newer, about 2 minutes. No key.
+
+The tasks t13-germany-coal, t14-uk-coal, t25-capacity-factor and t28-iceland need Wikipedia. This fetches the 7 pages they use (listed in `SNAPSHOT_TITLES` in `src/agent_eval_harness/wikipedia.py`) once, so those tasks can run offline like the other 28.
+
+```
+git checkout autopilot
+git pull
+python -m pip install -e ".[test]"
+python scripts/snapshot_wikipedia.py
+python -m pytest
+git add data/wikipedia
+git commit -m "Wikipedia snapshot for t13, t14, t25 and t28"
+git push origin autopilot
+```
+
+Expected output of the script: one line per page with its revision id, then `wrote 7 pages and SHA256SUMS to .../data/wikipedia, retrieved <today>`, then the licence the API states. Exit code 0.
+
+Expected files in `data/wikipedia/`:
+
+- `Capacity_factor.json`
+- `Energiewende.json`
+- `Energy_in_Iceland.json`
+- `Energy_in_the_United_Kingdom.json`
+- `Geothermal_power_in_Iceland.json`
+- `Nuclear_power_in_Germany.json`
+- `Ratcliffe-on-Soar_Power_Station.json`
+- `SHA256SUMS`
+
+If Wikipedia redirects a title, the file is named after the page it lands on and the title asked for is kept inside the file. That is fine.
+
+If the script prints `error:` and exits 1, nothing was written. Copy the error line into `AUTOPILOT/NOTES.md` and commit that instead; the next run fixes the title list. Do not edit the page files by hand: the loader checks every file against `SHA256SUMS`.
+
+Before you commit, read the licence line the script prints. Each page file keeps its URL, revision id and that licence, which is the credit the text needs.
+
+### 2. Optional: see the tests pass
+
+On any machine with Python 3.11 or newer:
 
 ```
 git checkout autopilot
@@ -24,7 +62,6 @@ Each entry below is a placeholder. It becomes a real entry, with commands and ex
 
 | Step | Needs | Added by slice | Output files it will produce |
 |---|---|---|---|
-| Snapshot the Wikipedia pages used by 4 imported tasks (t13, t14, t25, t28) | network | 6a | `data/wikipedia/*.json` |
 | Run the agent in a container instead of a plain process (optional) | Docker | 17 | none; it is a stronger way to run the same audit |
 | Label the same sample by hand | about an hour of your time | 25 | `labels/human_v1.csv` |
 | Fill in the price file | a dated price page for each backend | 27 | `config/prices.yaml` |
@@ -37,6 +74,6 @@ Each entry below is a placeholder. It becomes a real entry, with commands and ex
 
 You do not need to answer these. The runs go ahead with the default, and you can change it later by editing this section.
 
-1. The 4 imported tasks that need live Wikipedia. Default: keep them in the task file, tagged as not runnable offline, and leave them out of every offline run until you commit a snapshot.
+1. The 4 imported tasks that need live Wikipedia. Default: keep them in the task file and leave them out of every offline run until you commit the snapshot from step 1 above. Once it is committed, they run offline with the other 28.
 2. Which small open model to post-train. Default: the scripts take the model name as an argument and name none.
 3. Which model backends to support. Default: the Anthropic API and any OpenAI-compatible endpoint.

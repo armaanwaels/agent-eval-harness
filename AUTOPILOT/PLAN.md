@@ -77,7 +77,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 4. Energy fixture data. Add the energy CSV snapshot with its licence note, build the SQLite database in a temp folder, and rerun all 43 SQL checks as a test.
 - [x] 5. Tool layer. A `Tool` interface, a registry, and `run_sql` (read-only, single SELECT). Every call is recorded with its arguments, result and duration.
 - [x] 6. Remaining offline tools on fixtures: `search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`, using plain keyword search so results never change. Treat the 4 tasks tagged `source:wikipedia` as not runnable offline (decided in code from the tag, so `tasks/energy/v1.yaml` does not change). The snapshot command moved to slice 6a (split on Dec 2, 2026).
-- [ ] 6a. Wikipedia snapshot. A script that fetches the pages the 4 `source:wikipedia` tasks need into `data/wikipedia/` with title, revision id, retrieval date and licence (tested offline against a stub fetcher), offline `search_wikipedia` and `read_wikipedia` tools that read the snapshot when it exists, and the exact snapshot command in `RUN_THESE.md`.
+- [x] 6a. Wikipedia snapshot. A script that fetches the pages the 4 `source:wikipedia` tasks need into `data/wikipedia/` with title, revision id, retrieval date and licence (tested offline against a stub fetcher), offline `search_wikipedia` and `read_wikipedia` tools that read the snapshot when it exists, and the exact snapshot command in `RUN_THESE.md`.
 
 ### Phase B: episodes, the fake agent, checkers and rewards
 

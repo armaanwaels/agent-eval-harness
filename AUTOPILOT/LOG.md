@@ -265,3 +265,46 @@ Slice 6a: Wikipedia snapshot script (tested against a stub fetcher), offline `se
 **What Armaan must do**
 
 Nothing.
+
+## Dec 3, 2026: slice 6a (Wikipedia snapshot script and offline Wikipedia tools)
+
+**What was done**
+
+- `src/agent_eval_harness/wikipedia.py`:
+  - `SNAPSHOT_TITLES`: the 7 pages the 4 Wikipedia tasks use. t13: Energiewende, Nuclear power in Germany. t14: Ratcliffe-on-Soar Power Station, Energy in the United Kingdom. t25: Capacity factor. t28: Energy in Iceland, Geothermal power in Iceland. Four of these titles were seen as en.wikipedia.org article URLs in a web search today; the other three were not looked up. A search result also showed that "Renewable energy in Iceland" is only a category name, so "Energy in Iceland" is used instead.
+  - `snapshot(out_dir, fetch, today)`: asks the MediaWiki API once for the site licence (`meta=siteinfo`, `siprop=rightsinfo`) and once per title for the plain text extract, revision id and timestamp, and URL, following redirects. Every answer is checked (API error, an answer that asks to continue, missing page, not an article, no revision, empty text, URL not on en.wikipedia.org). Two titles that land on the same page are refused. Nothing is written until every page passed. It never writes into a folder that has files. Output: one JSON file per page (title, title asked for, page id, revision id, revision timestamp, retrieval date, URL, licence, API URL, task ids, text) and `SHA256SUMS`. The bytes are the same on every run with the same answers.
+  - `make_fetcher()`: the real fetcher, a plain `urllib` GET with a User-Agent naming this repository. Tested with a stub opener, never against the network.
+  - `load_wikipedia(folder)`: checks every hash, every record, that file names match titles, that exactly the titles in `SNAPSHOT_TITLES` are present with the right task ids, and that all pages state one licence. Raises `SnapshotError` (a `CorpusError`).
+  - `main()` and the wrapper `scripts/snapshot_wikipedia.py`. Exit 0 on success, 1 on any error with nothing written.
+- `fixture_tools.py`: `search_wikipedia` (keyword search over page sections, same BM25 as the other tools) and `read_wikipedia` (exact title, `start` and `length` like `read_doc`). `runnable_offline(task, sources)` now takes the source list; the default is unchanged. `offline_sources(data_dir)` adds `wikipedia` only when `data/wikipedia/` has files, and `offline_registry` then registers the two tools. A snapshot folder that is present but broken raises an error instead of being skipped.
+- `.gitattributes`: `data/wikipedia/*` marked `-text` so the hashes hold on every checkout.
+- `RUN_THESE.md`: the snapshot is now step 1 under "Ready to run now", with the exact commands, the expected script output and the 8 expected files. The placeholder row is gone.
+- README: two sentences on the snapshot script and tools.
+
+**Tests run**
+
+- `tests/test_wikipedia.py` was written first and failed with `ImportError: cannot import name 'ReadWikipediaTool'`.
+- All tests use a stub fetcher that serves synthetic pages. No real Wikipedia text is in the repository yet.
+- With a stub snapshot of all 7 titles, all 32 energy tasks are runnable offline and the registry has every tool they name. Without a snapshot, 28 tasks stay runnable as before.
+- `python -m pytest` on Python 3.13: 394 passed (325 before, 69 new).
+- Fresh virtual environments with `pip install -e ".[test]"` on Python 3.11 and 3.13: 394 passed on each.
+- `python scripts/snapshot_wikipedia.py --out <folder with a file>` was run here as a smoke test: it printed the "not empty" error and exited 1 without making a request. The script was not run against Wikipedia, because this run has no network to en.wikipedia.org; that is Armaan's step 1.
+- To check that the tests can fail, the code was broken on purpose in 20 ways, one at a time. 17 made the suite fail. 3 did not: two were checks done twice (page id in the writer and in the record check; task list order in the record check and in the loader), so the first copy of each was removed; the third was the loader's check that a page lists the right task ids, and two test cases were added for it (a valid but wrong list, and a list in the wrong order). After that the 18 remaining breaks all failed the suite. The source was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+On the large side: 390 lines in `wikipedia.py` (about a third is the docstring and the record checks), about 95 new lines in `fixture_tools.py`, about 570 lines of tests (many are one-line table cases). Quickest review: the docstring of `wikipedia.py`, then `snapshot` and `load_wikipedia`, then the two tool classes in `fixture_tools.py`.
+
+**Notes**
+
+- When the snapshot is committed, the next run pins the sha256 of `data/wikipedia/SHA256SUMS` in code, as is done for the other fixtures, and checks the 4 tasks against the real pages.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- Dates: 37 slices, 7 done (1 to 6 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 7: episode runner. The multi-turn loop (agent step, tool calls, observations, final answer), a turn limit, and a versioned JSONL transcript format.
+
+**What Armaan must do**
+
+Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key). Until then the 4 Wikipedia tasks stay out of offline runs.
