@@ -29,6 +29,8 @@ The task file format is described in `tasks/README.md`. The first task set, `tas
 
 Tools live in `src/agent_eval_harness/tools.py` (interface, registry, and a record of every call with its arguments, result or error, and duration). The first tool, `run_sql` in `sql_tool.py`, runs one read-only SELECT. The offline search and read tools (`search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`) are in `fixture_tools.py`. They use plain keyword search over committed text snapshots, described with their licences in `data/eia/` and `data/arxiv/`. 28 of the 32 energy tasks can run offline. The other 4 need Wikipedia: `python scripts/snapshot_wikipedia.py` fetches their pages once into `data/wikipedia/` with revision ids, retrieval date and licence, and `search_wikipedia` and `read_wikipedia` read that snapshot. No snapshot is committed yet.
 
+The episode runner in `episode.py` runs one agent on one task: the agent sees the task prompt and the specs of the allowed tools (never the checker), asks for tool calls or gives a final answer, and gets each result back as text, cut at a fixed length. An episode ends on an answer, a turn limit, an invalid action or an agent error. Each episode is saved as one line of a versioned JSONL transcript.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.

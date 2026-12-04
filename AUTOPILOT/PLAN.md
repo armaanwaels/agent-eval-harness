@@ -81,7 +81,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 
 ### Phase B: episodes, the fake agent, checkers and rewards
 
-- [ ] 7. Episode runner. The multi-turn loop (agent step, tool calls, observations, final answer), a turn limit, and a versioned JSONL transcript format.
+- [x] 7. Episode runner. The multi-turn loop (agent step, tool calls, observations, final answer), a turn limit, and a versioned JSONL transcript format.
 - [ ] 8. Scripted fake agent. Plays a script of tool calls and a final answer per task, with the policies `oracle`, `wrong` and `no_tools`. Test: a full episode end to end with sockets blocked.
 - [ ] 9. Deterministic checkers, part 1: `numeric_facts` (expected numbers found in the answer within a tolerance) and `valid_citations`. Derive numeric checkers for the 16 tasks that have SQL checks.
 - [ ] 10. Deterministic checkers, part 2: trace checkers (`used_tools`, `source_coverage`, turn and tool budgets), a weighted composite, and a checker registry with a version string.

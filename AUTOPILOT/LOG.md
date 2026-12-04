@@ -308,3 +308,43 @@ Slice 7: episode runner. The multi-turn loop (agent step, tool calls, observatio
 **What Armaan must do**
 
 Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key). Until then the 4 Wikipedia tasks stay out of offline runs.
+
+## Dec 4, 2026: slice 7 (episode runner and transcript format)
+
+**What was done**
+
+- `src/agent_eval_harness/episode.py`:
+  - Actions an agent can return: `CallTools` (a list of `ToolRequest`, run in order) and `Answer` (the final answer). An `Agent` base class with a `name` and `act(messages)`.
+  - `run_episode(task, agent, registry, max_turns=12, max_observation_chars=4000, clock=...)`. The first message is `Task.agent_view()` plus the specs of the tools the task allows. Each turn is one call to `agent.act`. Tool calls go through the `ToolBox` from slice 5, so a bad call becomes an observation, never a crash. Observations are text: the result as JSON, or `error (<kind>): <message>`, cut at `max_observation_chars` and marked `truncated`. The full result stays in the tool call record for the grader.
+  - End reasons: `answered`, `turn_limit`, `bad_action` (not an `Answer` or `CallTools`, an empty call list, an answer that is not text; the bad action is not run), `agent_error` (`act` raised; only the exception type is kept, so a backend error text cannot put a key or a request into a transcript).
+  - The agent gets a fresh copy of the messages every turn, so editing what it was given does not change the record.
+  - Transcript format version 1: one JSON object per line, one line per episode, keys `format`, `format_version`, `task` (id, family, version), `agent`, `limits`, `messages`, `tool_calls`, `final_answer`, `end_reason`, `error`, `turns`, `duration_s`. `write_transcripts` refuses to overwrite a file. `read_transcripts` refuses another format name, another version (also `true` and `1.0`), missing or unknown keys and unknown end reasons, and names the line.
+- README: one paragraph on the episode runner.
+
+**Tests run**
+
+- `tests/test_episode.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.episode'`.
+- The tests use small local tools and a scripted agent defined in the test file (the real fake agent with its policies is slice 8). They cover the loop, several calls in one turn, every tool error kind as an observation, the turn limit (and an answer on the last allowed turn), seven kinds of bad action, the agent error, truncation at and past the limit, that the agent never sees the checker, provenance or tags, that an agent editing its view cannot change the record, the record keys and timing with a fake clock, that the same agent on the same task gives the same record, the JSONL round trip, and eight kinds of bad record.
+- One end-to-end test runs a real energy task that has SQL checks through the offline registry with `run_sql`, sockets blocked, writes and reads the transcript, and checks that the reference answer and the SQL checks never reached the agent.
+- `python -m pytest` on Python 3.13: 439 passed (394 before, 45 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 439 passed.
+- To check that the tests can fail, `episode.py` was broken on purpose in 14 ways, one at a time. 12 made the suite fail. 2 did not: a second copy of the message list that was not needed (removed), and the format version check, where `true` and `1.0` were let through. Two test cases were added for those, and both breaks of that check now fail the suite. The source was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+302 lines in `episode.py` (about a third is the docstring and the record check), 486 lines of tests. Quickest review: the module docstring, then `run_episode` and `_observation`.
+
+**Notes**
+
+- Turn limit default 12 and observation limit 4000 characters are starting values, recorded in every transcript under `limits`. The turn and tool budgets that count toward a score are trace checkers in slice 10.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 8 done (1 to 7 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 8: scripted fake agent with the policies `oracle`, `wrong` and `no_tools`, and a full episode end to end with sockets blocked.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
