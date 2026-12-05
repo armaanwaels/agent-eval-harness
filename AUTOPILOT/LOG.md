@@ -348,3 +348,47 @@ Slice 8: scripted fake agent with the policies `oracle`, `wrong` and `no_tools`,
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 5, 2026: slice 8 (scripted fake agent)
+
+**What was done**
+
+- `src/agent_eval_harness/fake_agent.py`:
+  - `AgentScript(task_id, policy, steps)`: a list of `CallTools` and `Answer` steps from `episode.py`, checked when it is made. An `Answer` may come only as the last step. Tool names must be text and arguments a JSON mapping.
+  - `ScriptedAgent(script)`: returns one step per turn, in order, as a copy, and ignores the messages. Its name is `scripted:<policy>`. Asked for a step past the end, it raises `ScriptExhausted`, which the runner records as `agent_error`.
+  - Script format version 1 as plain data (`to_dict`, `from_dict`), strict like the transcript reader: other format or version (also `true` and `1.0`), missing or unknown keys, and steps without exactly one of `answer` or `tool_calls` are refused. Later slices can keep attack scripts in files this way.
+  - `make_script(task, policy)` with three policies:
+    - `oracle`: runs each SQL check of the task with `run_sql` (when the task allows it), then one search with every allowed search tool using the task prompt as the query, then the reference answer.
+    - `wrong`: the same tool calls, then the reference answer with every number n changed to 2n + 1 (same decimal places, same thousands commas). t16 has no digits in its reference, so it gets a fixed wrong sentence.
+    - `no_tools`: the reference answer at once, no tool call.
+  - `make_script` reads the checker, so it is grader-side code; the docstring and README say the fake agent knows the answers on purpose. Only checker type `reference_answer` is supported for now; others raise.
+- README: one paragraph on the fake agent.
+
+**Tests run**
+
+- `tests/test_fake_agent.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.fake_agent'`.
+- 24 test functions (148 cases with the parameters): the agent plays steps in order and returns copies, runs out with `ScriptExhausted`, a script with no answer ends in `turn_limit` or `agent_error`, ten kinds of bad script, the dict round trip and fourteen kinds of bad script data, `wrong_numbers` on worked examples and on all 32 references (every number changes, the text around it does not), the three policies on all 32 tasks, same script every time, unknown policy and checker type, and when the oracle runs SQL.
+- End to end, with sockets blocked: every policy on the 28 tasks that run offline through the real offline registry, every episode ends `answered`, no oracle or wrong tool call fails, `no_tools` makes no call in one turn, and the 84 episodes go through a transcript file and back. The oracle's `run_sql` results match the `expect` value of all SQL checks on the 13 offline tasks that have them (the other 3 also need Wikipedia).
+- `python -m pytest` on Python 3.13: 587 passed (439 before, 148 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 587 passed.
+- To check that the tests can fail, `fake_agent.py` was broken on purpose in 15 ways, one at a time. 12 made the suite fail. 3 did not: returning the script's own step instead of a copy, dropping the "run_sql is allowed" condition (every imported task with SQL checks allows `run_sql`, so only a synthetic task can show it), and the copy in `to_dict`. Tests were added for each, and all 3 breaks now fail the suite, as does a 16th break (the copy in `from_dict`) tried after those tests were added. The source was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+240 lines in `fake_agent.py` (about a quarter is the docstring), 381 lines of tests. Quickest review: the module docstring, then `make_script` and `wrong_numbers` at the bottom.
+
+**Notes**
+
+- The scripts do not react to tool results and the oracle does not read or cite documents. Slice 9 (`valid_citations`) gives the oracle citations it can check.
+- Running the policies through the episode runner is a check of the plumbing, not a result. No result file was written and none is reported.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 9 done (1 to 8 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 9: deterministic checkers, part 1: `numeric_facts` (expected numbers found in the answer within a tolerance) and `valid_citations`, with numeric checkers derived for the 16 tasks that have SQL checks.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

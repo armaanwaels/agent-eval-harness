@@ -31,6 +31,8 @@ Tools live in `src/agent_eval_harness/tools.py` (interface, registry, and a reco
 
 The episode runner in `episode.py` runs one agent on one task: the agent sees the task prompt and the specs of the allowed tools (never the checker), asks for tool calls or gives a final answer, and gets each result back as text, cut at a fixed length. An episode ends on an answer, a turn limit, an invalid action or an agent error. Each episode is saved as one line of a versioned JSONL transcript.
 
+The scripted fake agent in `fake_agent.py` plays a fixed list of tool calls and a final answer, so every test runs on CPU with no network and no API key. `make_script(task, policy)` builds a script with one of three policies: `oracle` (runs the task's SQL checks, searches once with each allowed search tool, then gives the reference answer), `wrong` (the same tool calls, then the reference answer with every number changed) and `no_tools` (the reference answer with no tool call). It reads the reference answer, so it is a test double that knows the answers on purpose, not an agent under test.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.
