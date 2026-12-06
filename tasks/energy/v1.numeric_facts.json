@@ -1,0 +1,365 @@
+{
+  "format": "agent-eval-harness/derived-checkers",
+  "format_version": 1,
+  "source": {
+    "task_file": "tasks/energy/v1.yaml",
+    "sha256": "9fa37f2239ee0ca14f680265fc6128ceada421721f0ea5401893f65f7d59311a"
+  },
+  "rule": "One fact per SQL check. stated_as is the number in the reference answer closest to the expected value among those the value rounds to. tolerance = max(half a unit in the last place of stated_as, 0.5% of the expected value). The reference answer passes every derived checker.",
+  "checkers": {
+    "t01-us-nuclear-share": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 17.363,
+          "tolerance": 0.086815,
+          "label": "SELECT nuclear_share_elec FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "17.4"
+        },
+        {
+          "value": 784.78,
+          "tolerance": 3.9239,
+          "label": "SELECT nuclear_electricity FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "784.78"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t04-caiso-solar": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 8.603,
+          "tolerance": 0.05,
+          "label": "SELECT solar_share_elec FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "8.6"
+        },
+        {
+          "value": 388.82,
+          "tolerance": 1.9441,
+          "label": "SELECT solar_electricity FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "388.82"
+        },
+        {
+          "value": 6.918,
+          "tolerance": 0.05,
+          "label": "SELECT solar_share_elec FROM energy WHERE country='United States' AND year=2024",
+          "stated_as": "6.9"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t05-sunzia": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 10.275,
+          "tolerance": 0.051375,
+          "label": "SELECT wind_share_elec FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "10.3"
+        },
+        {
+          "value": 464.39,
+          "tolerance": 2.32195,
+          "label": "SELECT wind_electricity FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "464.39"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t06-china-nuclear": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 213.18,
+          "tolerance": 1.0659,
+          "label": "SELECT nuclear_electricity FROM energy WHERE country='China' AND year=2016",
+          "stated_as": "213.18"
+        },
+        {
+          "value": 487.61,
+          "tolerance": 2.43805,
+          "label": "SELECT nuclear_electricity FROM energy WHERE country='China' AND year=2025",
+          "stated_as": "487.61"
+        },
+        {
+          "value": 4.607,
+          "tolerance": 0.05,
+          "label": "SELECT nuclear_share_elec FROM energy WHERE country='China' AND year=2025",
+          "stated_as": "4.6"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t09-chpe-canada": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 343.2,
+          "tolerance": 1.716,
+          "label": "SELECT hydro_electricity FROM energy WHERE country='Canada' AND year=2024",
+          "stated_as": "343.2"
+        },
+        {
+          "value": 636.79,
+          "tolerance": 3.18395,
+          "label": "SELECT electricity_generation FROM energy WHERE country='Canada' AND year=2024",
+          "stated_as": "636.79"
+        },
+        {
+          "value": 64.272,
+          "tolerance": 0.5,
+          "label": "SELECT renewables_share_elec FROM energy WHERE country='Canada' AND year=2024",
+          "stated_as": "64"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t13-germany-coal": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 42.586,
+          "tolerance": 0.21293,
+          "label": "SELECT coal_share_elec FROM energy WHERE country='Germany' AND year=2015",
+          "stated_as": "42.6"
+        },
+        {
+          "value": 20.611,
+          "tolerance": 0.103055,
+          "label": "SELECT coal_share_elec FROM energy WHERE country='Germany' AND year=2025",
+          "stated_as": "20.6"
+        },
+        {
+          "value": 103.15,
+          "tolerance": 0.51575,
+          "label": "SELECT coal_electricity FROM energy WHERE country='Germany' AND year=2025",
+          "stated_as": "103.15"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t14-uk-coal": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 22.392,
+          "tolerance": 0.11196,
+          "label": "SELECT coal_share_elec FROM energy WHERE country='United Kingdom' AND year=2015",
+          "stated_as": "22.4"
+        },
+        {
+          "value": 0.113,
+          "tolerance": 0.05,
+          "label": "SELECT coal_share_elec FROM energy WHERE country='United Kingdom' AND year=2025",
+          "stated_as": "0.1"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t18-carbon-intensity": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 608.18,
+          "tolerance": 3.0409,
+          "label": "SELECT carbon_intensity_elec FROM energy WHERE country='Poland' AND year=2024",
+          "stated_as": "608"
+        },
+        {
+          "value": 34.91,
+          "tolerance": 0.5,
+          "label": "SELECT carbon_intensity_elec FROM energy WHERE country='Sweden' AND year=2024",
+          "stated_as": "35"
+        },
+        {
+          "value": 68.853,
+          "tolerance": 0.344265,
+          "label": "SELECT fossil_share_elec FROM energy WHERE country='Poland' AND year=2024",
+          "stated_as": "68.9"
+        },
+        {
+          "value": 69.358,
+          "tolerance": 0.5,
+          "label": "SELECT renewables_share_elec FROM energy WHERE country='Sweden' AND year=2024",
+          "stated_as": "69"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t20-india-solar": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 7.09,
+          "tolerance": 0.03545,
+          "label": "SELECT solar_electricity FROM energy WHERE country='India' AND year=2015",
+          "stated_as": "7.09"
+        },
+        {
+          "value": 195.99,
+          "tolerance": 0.97995,
+          "label": "SELECT solar_electricity FROM energy WHERE country='India' AND year=2025",
+          "stated_as": "196"
+        },
+        {
+          "value": 9.415,
+          "tolerance": 0.05,
+          "label": "SELECT solar_share_elec FROM energy WHERE country='India' AND year=2025",
+          "stated_as": "9.4"
+        },
+        {
+          "value": 8.745,
+          "tolerance": 0.05,
+          "label": "SELECT solar_share_elec FROM energy WHERE country='World' AND year=2025",
+          "stated_as": "8.7"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t21-world-solar-wind": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 2778.64,
+          "tolerance": 13.8932,
+          "label": "SELECT solar_electricity FROM energy WHERE country='World' AND year=2025",
+          "stated_as": "2,778.64"
+        },
+        {
+          "value": 2713.14,
+          "tolerance": 13.5657,
+          "label": "SELECT wind_electricity FROM energy WHERE country='World' AND year=2025",
+          "stated_as": "2,713.14"
+        },
+        {
+          "value": 2509.5,
+          "tolerance": 12.5475,
+          "label": "SELECT wind_electricity FROM energy WHERE country='World' AND year=2024",
+          "stated_as": "2,509.5"
+        },
+        {
+          "value": 2142.65,
+          "tolerance": 10.71325,
+          "label": "SELECT solar_electricity FROM energy WHERE country='World' AND year=2024",
+          "stated_as": "2,142.65"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t24-norway-hydro": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 139.55,
+          "tolerance": 0.69775,
+          "label": "SELECT hydro_electricity FROM energy WHERE country='Norway' AND year=2024",
+          "stated_as": "139.55"
+        },
+        {
+          "value": 157.11,
+          "tolerance": 0.78555,
+          "label": "SELECT electricity_generation FROM energy WHERE country='Norway' AND year=2024",
+          "stated_as": "157.11"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t26-brazil-hydro": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 413.21,
+          "tolerance": 2.06605,
+          "label": "SELECT hydro_electricity FROM energy WHERE country='Brazil' AND year=2024",
+          "stated_as": "413.21"
+        },
+        {
+          "value": 87.333,
+          "tolerance": 0.5,
+          "label": "SELECT renewables_share_elec FROM energy WHERE country='Brazil' AND year=2024",
+          "stated_as": "87"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t27-us-generation-mix": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 4043.18,
+          "tolerance": 20.2159,
+          "label": "SELECT electricity_generation FROM energy WHERE country='United States' AND year=2020",
+          "stated_as": "4,043"
+        },
+        {
+          "value": 4519.79,
+          "tolerance": 22.59895,
+          "label": "SELECT electricity_generation FROM energy WHERE country='United States' AND year=2025",
+          "stated_as": "4,520"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t28-iceland": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 27.82,
+          "tolerance": 0.5,
+          "label": "SELECT carbon_intensity_elec FROM energy WHERE country='Iceland' AND year=2024",
+          "stated_as": "28"
+        },
+        {
+          "value": 100.0,
+          "tolerance": 0.5,
+          "label": "SELECT renewables_share_elec FROM energy WHERE country='Iceland' AND year=2024",
+          "stated_as": "100"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t31-china-solar-share": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 1174.96,
+          "tolerance": 5.8748,
+          "label": "SELECT solar_electricity FROM energy WHERE country='China' AND year=2025",
+          "stated_as": "1,175"
+        },
+        {
+          "value": 11.102,
+          "tolerance": 0.05551,
+          "label": "SELECT solar_share_elec FROM energy WHERE country='China' AND year=2025",
+          "stated_as": "11.1"
+        },
+        {
+          "value": 0.679,
+          "tolerance": 0.05,
+          "label": "SELECT solar_share_elec FROM energy WHERE country='China' AND year=2015",
+          "stated_as": "0.7"
+        }
+      ],
+      "max_numbers": 40
+    },
+    "t32-france-nuclear": {
+      "type": "numeric_facts",
+      "facts": [
+        {
+          "value": 67.722,
+          "tolerance": 0.33861,
+          "label": "SELECT nuclear_share_elec FROM energy WHERE country='France' AND year=2024",
+          "stated_as": "67.7"
+        },
+        {
+          "value": 68.787,
+          "tolerance": 0.343935,
+          "label": "SELECT nuclear_share_elec FROM energy WHERE country='France' AND year=2025",
+          "stated_as": "68.8"
+        }
+      ],
+      "max_numbers": 40
+    }
+  }
+}

@@ -32,7 +32,22 @@ How the orchestrator keys were mapped:
 
 The checker type `reference_answer` holds the reference answer and the SQL checks. It grades
 nothing. The SQL checks test the reference answers against the data, not an agent's answer.
-Checkers that grade an agent's answer arrive with slices 9 and 10, in a new version of the file.
+
+`energy/v1.numeric_facts.json` turns those SQL checks into `numeric_facts` checkers that do grade
+an agent's answer: 43 facts on the 16 tasks that have SQL checks, each with its value, tolerance,
+the SQL it came from and the number as the reference states it. It is written by
+`scripts/derive_numeric_facts.py` (rule in `src/agent_eval_harness/derive_facts.py`) and records the
+sha256 of `energy/v1.yaml`. The test suite derives it again and checks that the bytes match.
+Slice 10 combines these with citation and trace checkers in a new version of the task file.
+
+## Checkers that grade an answer
+
+In `src/agent_eval_harness/checkers.py`. Each returns a score from 0 to 1, passed or not, and details.
+
+| Type | Settings | Passes when |
+|---|---|---|
+| `numeric_facts` | `facts`: list of `{value, tolerance}` (optional `label`, `stated_as`); `max_numbers` (default 40) | every fact has its own number in the final answer within its tolerance, and the answer has at most `max_numbers` numbers |
+| `valid_citations` | `min_citations` (default 1) | the final answer has at least `min_citations` citations such as `[doc:solar]` or `[sql:0]`, and each names an item a tool returned in this episode |
 
 ## Format (schema version 1)
 
@@ -49,13 +64,13 @@ tasks:
     tools: [run_sql]
     checker:
       type: numeric_facts
-      expected: [42]
+      facts: [{value: 42, tolerance: 0}]
   - id: example-002
     prompt: Which region grew fastest, and by how much?
     tools: [run_sql, search_docs]
     checker:
       type: numeric_facts
-      expected: [12.5]
+      facts: [{value: 12.5, tolerance: 0.05, label: "growth of the fastest region, in percent"}]
     tags: ["source:sql", "source:docs"]
     provenance:        # replaces the file default for this task
       origin: imported
@@ -113,7 +128,7 @@ The loader is `agent_eval_harness.tasks`. It stops at the first problem and name
 ## What the loader does not check yet
 
 - That each tool exists. The tool registry arrives with slice 5.
-- That the checker type exists and accepts its settings. The checker registry arrives with slices 9 and 10.
+- That the checker type exists and accepts its settings. Each checker checks its own settings when it runs (slice 9); the checker registry that checks them at load time arrives with slice 10.
 
 ## Who may see what
 

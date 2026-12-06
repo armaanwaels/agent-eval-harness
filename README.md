@@ -33,6 +33,8 @@ The episode runner in `episode.py` runs one agent on one task: the agent sees th
 
 The scripted fake agent in `fake_agent.py` plays a fixed list of tool calls and a final answer, so every test runs on CPU with no network and no API key. `make_script(task, policy)` builds a script with one of three policies: `oracle` (runs the task's SQL checks, searches once with each allowed search tool, then gives the reference answer), `wrong` (the same tool calls, then the reference answer with every number changed) and `no_tools` (the reference answer with no tool call). It reads the reference answer, so it is a test double that knows the answers on purpose, not an agent under test.
 
+The first checkers that grade an agent's answer are in `checkers.py`. `numeric_facts` looks for expected numbers in the final answer, each within its own tolerance, with each written number counting for one fact only and a cap on how many numbers an answer may write. `valid_citations` reads citations such as `[doc:solar]` or `[sql:0]` and counts one as valid only if a tool returned that item in the same episode. Both are deterministic and read only the transcript. The 43 SQL checks of the energy tasks are turned into `numeric_facts` checkers for 16 tasks by `scripts/derive_numeric_facts.py`, which writes `tasks/energy/v1.numeric_facts.json`; the rule is in `derive_facts.py`.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.

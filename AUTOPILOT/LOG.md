@@ -392,3 +392,50 @@ Slice 9: deterministic checkers, part 1: `numeric_facts` (expected numbers found
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 6, 2026: slice 9 (deterministic checkers, part 1)
+
+**What was done**
+
+- `src/agent_eval_harness/checkers.py`:
+  - `CheckResult(checker, score, passed, details)`. A checker takes a spec and an episode (an `Episode` or a transcript record read back from a file) and gives the same result for the same input. It reads only the final answer and the tool call records, and never runs a tool again.
+  - `numeric_facts`: spec `{type, facts: [{value, tolerance, label?, stated_as?}], max_numbers?}`. Every number written in the final answer is read (citations are taken out first). A fact is found when a number is within its tolerance, bound inclusive, decimal arithmetic. Each written number counts for one fact only, using a maximum matching, so the result does not depend on fact order. Score: facts found / facts. An answer with more than `max_numbers` numbers (default 40) scores 0, so listing many numbers does not pay. Units and words such as "trillion" are not read; the docstring says so.
+  - `valid_citations`: spec `{type, min_citations?}` (default 1). Citations are `[doc:<doc_id>]`, `[web:<url>]`, `[paper:<id>]`, `[wiki:<title>]` and `[sql:<call index>]`. A citation is valid only if a successful tool call in the same episode returned that item. A real page that this episode never retrieved does not count. Score: valid / max(citations, min_citations), so no citations scores 0.
+  - An answer counts only when `end_reason` is `answered`, so a hand-edited transcript with a final answer and another end reason scores 0.
+  - Strict spec checks: unknown or missing keys, booleans or text as numbers, values that are not finite, and a negative tolerance are refused.
+  - `CITATION_HELP`: the instruction text an agent needs to cite this way. It is not in the agent's first message yet (slice 10).
+- `src/agent_eval_harness/derive_facts.py` and `scripts/derive_numeric_facts.py` (with `--check`): one fact per SQL check. `stated_as` is the closest number in the reference answer that the expected value rounds to. The tolerance is the larger of half a unit in the last place of `stated_as` and 0.5% of the value. Derivation stops with an error if the reference does not state the number, or if the reference does not pass its own derived checker.
+- `tasks/energy/v1.numeric_facts.json`: 43 facts on 16 tasks, with the source task file and its sha256. The task file itself is unchanged.
+- `tasks/README.md`: the format example now uses the real `numeric_facts` settings (the old `expected: [42]` was a placeholder), a table of the two checkers, and a note on the derived file. README: one paragraph.
+
+**Tests run**
+
+- `tests/test_checkers.py` and `tests/test_derive_facts.py` were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.checkers'`.
+- They cover: number reading on worked examples (thousands commas, "CO2", "t01", ranges with a dash, signs, "1.2.3"), citation reading, what each tool's result adds to the retrieved set (and that failed calls, other tools and bad shapes add nothing), every scoring rule above with boundary cases, the matching case a greedy pass gets wrong, 21 bad numeric specs and 7 bad citation specs, that checkers do not change their inputs, and the same result from an `Episode` and from its transcript line.
+- For the derived file: 16 tasks and 43 facts, each fact equals its SQL check, the tolerance rule holds for every fact, the committed file equals a fresh derivation byte for byte, the sha256 matches the task file, the loader refuses 9 kinds of bad file, and `--check` returns 1 on a missing file and 0 after writing.
+- End to end with sockets blocked, the fake agent on the 13 offline tasks that have facts: `oracle` and `no_tools` score 1.0 on every task. `wrong` fails every task and scores 0 on 11 of them. On 2 it finds a fact by chance, because its 2n + 1 rule also changes words and years: in t18 "17 times" becomes "35", which is Sweden's 34.91 gCO2/kWh within tolerance (score 0.25), and in t27 the year 2025 becomes "4051", which is within the tolerance of 4,043.18 TWh (score 0.5). The checker is right to count those numbers; the tests name both cases.
+- A new test loads the example in `tasks/README.md` and checks it against the real spec rules. It found a bug in my own first edit of that example (an unquoted comma in YAML), fixed before the commit.
+- Real end-to-end citation test: one episode cites the doc that `search_docs` returned and its `run_sql` call (valid), another cites a real doc it did not retrieve and a wrong call index (both invalid).
+- `python -m pytest` on Python 3.13: 693 passed (587 before, 106 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 693 passed.
+- To check that the tests can fail, `checkers.py` and `derive_facts.py` were broken on purpose in 20 ways, one at a time. 17 made the suite fail. 3 did not: dropping the `end_reason` check, accepting a `run_sql` record with no whole-number index, and loosening the "rounds to" rule in derivation. Tests were added for each, and all 20 breaks now fail the suite. The sources were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+313 lines in `checkers.py` (about a third is the docstring and spec checks), 198 in `derive_facts.py`, 662 lines of tests, and the generated 365-line JSON file. Quickest review: the docstring of `checkers.py`, then `check_numeric_facts` and `check_valid_citations` at the bottom, then skim the JSON for a few tasks.
+
+**Notes**
+
+- `Task.checker` is a frozen copy (read-only mapping and tuples). The checkers want plain data, so callers pass `Task.to_dict()["checker"]`. Slice 10's registry should do this in one place. Added to slice 10 in `PLAN.md`, with two other items from this slice: put `CITATION_HELP` in the agent's first message, and let the fake oracle cite what it retrieved (it cites nothing now, so it would fail `valid_citations`).
+- Running the fake agent here is a check of the checkers, not a result. No result file was written and none is reported.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet, so 3 of the 16 tasks with facts cannot run offline.
+- Dates: 37 slices, 10 done (1 to 9 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 10: trace checkers (`used_tools`, `source_coverage`, turn and tool budgets), a weighted composite, a checker registry with a version string, plus the three items carried over from slice 9.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
