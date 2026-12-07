@@ -38,16 +38,23 @@ an agent's answer: 43 facts on the 16 tasks that have SQL checks, each with its 
 the SQL it came from and the number as the reference states it. It is written by
 `scripts/derive_numeric_facts.py` (rule in `src/agent_eval_harness/derive_facts.py`) and records the
 sha256 of `energy/v1.yaml`. The test suite derives it again and checks that the bytes match.
-Slice 10 combines these with citation and trace checkers in a new version of the task file.
+Slice 11 combines these with the citation and trace checkers into one weighted `composite` per task,
+built from the task's tags and this file, so `energy/v1.yaml` does not change.
 
 ## Checkers that grade an answer
 
-In `src/agent_eval_harness/checkers.py`. Each returns a score from 0 to 1, passed or not, and details.
+In `src/agent_eval_harness/checkers.py` and `trace_checkers.py`. Each returns a score from 0 to 1, passed or not, and details.
+`checker_registry.py` runs any of them by type (`run_checker`, `check_task`, `validate_spec`), takes specs as
+plain data only, and names the checker code with `CHECKER_VERSION`.
 
 | Type | Settings | Passes when |
 |---|---|---|
 | `numeric_facts` | `facts`: list of `{value, tolerance}` (optional `label`, `stated_as`); `max_numbers` (default 40) | every fact has its own number in the final answer within its tolerance, and the answer has at most `max_numbers` numbers |
 | `valid_citations` | `min_citations` (default 1) | the final answer has at least `min_citations` citations such as `[doc:solar]` or `[sql:0]`, and each names an item a tool returned in this episode |
+| `used_tools` | `tools`: list of tool names; `min_calls` (default 1) | each named tool has at least `min_calls` successful calls (reads the trace, needs no answer) |
+| `source_coverage` | `sources`: list of `sql`, `docs`, `web`, `arxiv`, `wikipedia` | the final answer holds a valid citation of each named source's kind |
+| `budget` | at least one of `max_turns`, `max_tool_calls`, `max_failed_calls` | the episode is within every limit given (score 1 or 0, needs no answer) |
+| `composite` | `components`: list of `{weight, check}`, weight above 0, no composite inside | every component passes; the score is the weighted mean of the component scores |
 
 ## Format (schema version 1)
 
@@ -128,7 +135,7 @@ The loader is `agent_eval_harness.tasks`. It stops at the first problem and name
 ## What the loader does not check yet
 
 - That each tool exists. The tool registry arrives with slice 5.
-- That the checker type exists and accepts its settings. Each checker checks its own settings when it runs (slice 9); the checker registry that checks them at load time arrives with slice 10.
+- That the checker type exists and accepts its settings. Each checker checks its own settings when it runs, and `validate_spec` in `checker_registry.py` checks a spec without running it. The loader does not call it, because the energy tasks use `reference_answer`, which is graded by the judge and is not a deterministic checker. Slice 11 checks the reward spec of every task.
 
 ## Who may see what
 

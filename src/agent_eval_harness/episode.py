@@ -3,8 +3,9 @@
 An episode is one agent working on one task. The loop:
 
 1. The agent gets the message list. The first message is the task as the
-   agent may see it (`Task.agent_view()`) and the specs of the tools the
-   task allows. The checker, provenance and tags are never in it.
+   agent may see it (`Task.agent_view()`), the specs of the tools the task
+   allows, and `instructions`: how to cite evidence (`CITATION_HELP` from
+   `checkers.py`). The checker, provenance and tags are never in it.
 2. The agent returns one action: `CallTools` (one or more tool requests) or
    `Answer` (the final answer).
 3. For `CallTools`, every request runs through the episode's `ToolBox`, in
@@ -32,10 +33,13 @@ full result stays in the tool call record, which is for the grader.
 The agent gets a fresh copy of the messages on every turn, so it cannot
 change the record by editing what it was given.
 
-Transcript format, version 1: one JSON object per line, one line per
+Transcript format, version 2: one JSON object per line, one line per
 episode, with the keys of `Episode.to_dict()` in that order. `read_transcripts`
 refuses any other format, version, key set or end reason. A change to the
 record shape needs a new `TRANSCRIPT_VERSION`.
+
+Version history: 1 (slice 7); 2 (slice 10) adds `instructions` to the first
+message. No version 1 file was ever committed, so version 1 is not read.
 """
 
 import json
@@ -44,10 +48,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .checkers import CITATION_HELP
 from .tools import ToolBox, _plain, _plain_or_text
 
 TRANSCRIPT_FORMAT = "agent-eval-harness/transcript"
-TRANSCRIPT_VERSION = 1
+TRANSCRIPT_VERSION = 2
 END_REASONS = ("answered", "turn_limit", "bad_action", "agent_error")
 DEFAULT_MAX_TURNS = 12
 DEFAULT_MAX_OBSERVATION_CHARS = 4000
@@ -203,7 +208,9 @@ def run_episode(
     box = ToolBox(registry, task.tools, clock=clock)
 
     start = clock()
-    messages = [{"role": "task", "turn": 0, "task": task.agent_view(), "tools": box.specs()}]
+    messages = [
+        {"role": "task", "turn": 0, "task": task.agent_view(), "tools": box.specs(), "instructions": CITATION_HELP}
+    ]
     final_answer = None
     end_reason = "turn_limit"
     error = None
@@ -266,7 +273,7 @@ def write_transcripts(path, episodes):
 
 
 def _check_record(record):
-    """A message if the record does not follow format version 1, else None."""
+    """A message if the record does not follow the current format version, else None."""
     if not isinstance(record, dict):
         return f"must be a JSON object, got {type(record).__name__}"
     if record.get("format") != TRANSCRIPT_FORMAT:

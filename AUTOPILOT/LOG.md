@@ -439,3 +439,51 @@ Slice 10: trace checkers (`used_tools`, `source_coverage`, turn and tool budgets
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 7, 2026: slice 10 (deterministic checkers, part 2)
+
+**What was done**
+
+- `src/agent_eval_harness/trace_checkers.py`:
+  - `used_tools`: spec `{type, tools, min_calls?}`. Each named tool needs at least `min_calls` (default 1) successful calls. Score: tools used / tools named. Reads only the trace, so it needs no final answer.
+  - `source_coverage`: spec `{type, sources}` with sources from `sql`, `docs`, `web`, `arxiv`, `wikipedia`. A source is covered when the final answer holds a valid citation of its kind (`[sql:..]`, `[doc:..]`, `[web:..]`, `[paper:..]`, `[wiki:..]`). Retrieving without citing does not count. Needs an answer. `task_sources(task)` reads the sources from the `source:` tags.
+  - `budget`: spec with at least one of `max_turns`, `max_tool_calls`, `max_failed_calls`. Score 1 when within every limit given, else 0. A call record whose `ok` is not exactly true counts as failed. A record with a bad turn count scores 0.
+- `src/agent_eval_harness/checker_registry.py`:
+  - `run_checker(spec, episode)`, `validate_spec(spec)` and `check_task(task, episode)`. Specs must be plain dicts; `check_task` passes `Task.to_dict()["checker"]`, and a read-only `Task.checker` given directly is refused with a message saying so.
+  - `composite`: spec `{type, components: [{weight, check}]}`. Score: weighted mean of the component scores. Passed: every component passed. Weights finite and above 0. No composite inside a composite. The details keep every component's result.
+  - `reference_answer` is refused with a message that it is graded by the judge (slice 23).
+  - `CHECKER_VERSION = "1"` and `CHECKER_SOURCES` (the three checker files). A test hashes those files and fails if they change without a new version and a new hash line in the test.
+- `episode.py`: the first message now has `instructions` with `CITATION_HELP`. That changes the record shape, so the transcript format is now version 2. No transcript file had been committed, so nothing needs converting; version 1 is no longer read.
+- `fake_agent.py`: `make_script(task, policy, registry=None)`. With a registry, the `oracle` and `wrong` answers end with `Sources: ` and a citation for each SQL call (by its real call index) and the first hit of each search, found by running each search once before the episode. Without a registry, nothing changes. `no_tools` never cites.
+- `checkers.py`: `_SEARCH_FIELDS` renamed to `SEARCH_FIELDS` so the fake agent can use it. No other change.
+- `tasks/README.md`: the checker table has the four new types; the note about the per-task combination now points at slice 11. README: one paragraph and two small edits.
+
+**Tests run**
+
+- `tests/test_trace_checkers.py` and `tests/test_checker_registry.py` were written first and failed with `ModuleNotFoundError` for `trace_checkers` and `checker_registry`. The new tests in `test_episode.py` (instructions, version 2) and `test_fake_agent.py` (citations) failed 7 times before the code changed.
+- They cover: each checker's scoring rules with boundary cases, failed and malformed call records, no answer, 22 bad trace specs and 14 bad composite specs, dispatch by type, unknown and non-deterministic types, plain-data specs, the weighted mean and the all-pass rule, inputs not changed, the same result twice, and the checker source hash.
+- End to end with sockets blocked, on the 28 offline energy tasks, each scored by a composite of `valid_citations`, `source_coverage` (from tags), `used_tools`, `budget` and `numeric_facts` where derived: `oracle` passes every component on every task. `no_tools` scores 0 on citations, coverage and tool use on every task. `wrong` passes citations, coverage, tool use and budget on every task; `numeric_facts` fails it on the 13 tasks that have facts, and on the other 15 the composite passes it, because no deterministic checker reads those answers. Those 15 need the judge (slice 23). This is a check of the checkers, not a result: no result file was written and none is reported.
+- `python -m pytest` on Python 3.13: 781 passed (693 before, 88 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 781 passed.
+- To check that the tests can fail, the new code was broken on purpose in 22 ways, one at a time, with the hash test left out (it fails on any change). 21 made the suite fail. 1 did not: counting only `ok: false` as a failed call in `budget`. A test was added, and that break now fails the suite. The sources were restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+172 lines in `trace_checkers.py` (about a quarter is the docstring), 148 in `checker_registry.py`, about 40 changed lines in `fake_agent.py` and `episode.py`, 586 lines of new tests and 64 added to `test_fake_agent.py`. Quickest review: the docstrings of the two new modules, then `_check_composite` and `_entry` in the registry, then `_citations` in `fake_agent.py`.
+
+**Notes**
+
+- 15 of the 28 offline tasks have no deterministic check of the answer's content: a wrong answer with good citations passes. The judge and the synthetic families with exact answers (slices 28 to 30) are what close this.
+- `source_coverage` needs one valid citation per source type, not that the citation supports the claim. That is still the judge's part.
+- Any edit to the three checker files, even a comment, now needs a new `CHECKER_VERSION` and a hash line in `tests/test_checker_registry.py`.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 11 done (1 to 10 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 11: reward API. `reward(task, episode)` from 0 to 1 with its components and `CHECKER_VERSION`, one composite reward spec per task built from tags and derived facts, and a small `reset` and `step` wrapper.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

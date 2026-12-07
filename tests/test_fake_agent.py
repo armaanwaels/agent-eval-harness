@@ -379,3 +379,67 @@ def test_oracle_sql_results_match_the_expected_values(energy_registry):
             assert abs(rows[0][0] - check["expect"]) <= TOLERANCE, (task.id, check["sql"])
     # 16 tasks have SQL checks; 3 of them also need Wikipedia and wait for the snapshot.
     assert checked == (16 if "wikipedia" in sources else 13)
+
+
+# Citations (slice 10): with a registry, the oracle and wrong scripts cite what their calls return
+
+
+class FixedSearch(Tool):
+    name = "search_docs"
+    description = "Returns a fixed list of hits."
+    parameters = {}
+
+    def __init__(self, hits):
+        self.hits = hits
+        self.queries = []
+
+    def run(self, query, k=None):
+        self.queries.append(query)
+        return {"results": [{"doc_id": d} for d in self.hits]}
+
+
+def _search_registry(hits):
+    reg = ToolRegistry()
+    reg.register(FixedSearch(hits))
+    return reg
+
+
+def test_sources_line_cites_sql_calls_then_the_first_hit_of_each_search():
+    checks = [{"sql": "SELECT 1", "expect": 1}, {"sql": "SELECT 2", "expect": 2}]
+    checker = {"type": "reference_answer", "reference": "One and 2.", "sql_checks": checks}
+    task = _task(tools=("run_sql", "search_docs"), checker=checker)
+    registry = _search_registry(["solar", "wind"])
+    oracle = make_script(task, "oracle", registry=registry)
+    assert oracle.steps[-1] == Answer("One and 2.\n\nSources: [sql:0] [sql:1] [doc:solar]")
+    assert registry.get("search_docs").queries == [task.prompt]
+    wrong = make_script(task, "wrong", registry=registry)
+    assert wrong.steps[-1] == Answer("One and 5.\n\nSources: [sql:0] [sql:1] [doc:solar]")
+    assert make_script(task, "no_tools", registry=registry).steps == (Answer("One and 2."),)
+    # The tool calls do not change when citations are added.
+    assert oracle.steps[:-1] == make_script(task, "oracle").steps[:-1]
+
+
+def test_a_search_with_no_hits_adds_no_citation():
+    task = _task(tools=("search_docs",))
+    script = make_script(task, "oracle", registry=_search_registry([]))
+    assert script.steps[-1] == Answer(task.checker["reference"])
+
+
+def test_citations_need_every_search_tool_in_the_registry():
+    task = _task(tools=("search_docs", "search_web"))
+    with pytest.raises(ValueError, match="search_web"):
+        make_script(task, "oracle", registry=_search_registry(["solar"]))
+
+
+def test_with_a_registry_every_oracle_citation_is_valid(energy_registry):
+    from agent_eval_harness.checkers import check_valid_citations, find_citations
+
+    sources = offline_sources(ROOT / "data")
+    for task in [t for t in ENERGY if runnable_offline(t, sources)]:
+        for policy in ("oracle", "wrong"):
+            script = make_script(task, policy, registry=energy_registry)
+            assert script.steps[-1].text.count("\n\nSources: ") == 1, task.id
+            episode = run_episode(task, ScriptedAgent(script), energy_registry)
+            assert find_citations(episode.final_answer), (task.id, policy)
+            result = check_valid_citations({"type": "valid_citations"}, episode)
+            assert result.passed, (task.id, policy, result.details)

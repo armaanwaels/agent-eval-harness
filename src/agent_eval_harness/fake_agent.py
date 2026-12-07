@@ -22,9 +22,18 @@ ends in `turn_limit` or `agent_error`, which is how tests reach those ends.
   This is the "right answer without evidence" case for the trace checkers in
   slice 10.
 
-The scripts are fixed in advance and do not react to tool results. The
-oracle does not read documents or cite them yet; citations come with the
-`valid_citations` checker in slice 9.
+The scripts are fixed in advance and do not react to tool results.
+
+Citations (slice 10): `make_script(task, policy, registry=...)` lets the
+`oracle` and `wrong` scripts cite what their calls return. The answer gets a
+last line `Sources: ...` with `[sql:<i>]` for each SQL call (they come
+first, so their call indexes are 0, 1, ...) and the first hit of each search,
+as `[doc:...]`, `[web:...]`, `[paper:...]` or `[wiki:...]`. To know that hit,
+`make_script` runs each search once on the registry before the episode.
+The offline search tools are plain keyword search, so the episode gets the
+same hits. A search with no hits adds no citation. Without a registry the
+scripts cite nothing, as before. `no_tools` never cites: it retrieved
+nothing.
 
 `make_script` reads the task's checker, which holds the reference answer, so
 it is grader-side code. The fake agent is a test double that knows the
@@ -42,7 +51,9 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
+from .checkers import SEARCH_FIELDS
 from .episode import Agent, Answer, CallTools, ToolRequest
+from .tools import ToolError
 
 SCRIPT_FORMAT = "agent-eval-harness/agent-script"
 SCRIPT_VERSION = 1
@@ -221,8 +232,29 @@ def _oracle_steps(task):
     return steps
 
 
-def make_script(task, policy):
-    """The fake-agent script for one task under one policy. Grader side: reads the checker."""
+def _citations(steps, registry):
+    """The citations for the calls in `steps`, using `registry` to learn each search's first hit."""
+    requests = [request for step in steps for request in step.calls]
+    found = [f"[sql:{index}]" for index, request in enumerate(requests) if request.tool == "run_sql"]
+    for request in [r for r in requests if r.tool in SEARCH_FIELDS]:
+        if request.tool not in registry:
+            raise ValueError(f"citations need the tool {request.tool!r} in the registry")
+        kind, key = SEARCH_FIELDS[request.tool]
+        try:
+            hits = registry.get(request.tool).run(**request.arguments)["results"]
+        except ToolError:
+            hits = []
+        if hits:
+            found.append(f"[{kind}:{hits[0][key]}]")
+    return found
+
+
+def make_script(task, policy, registry=None):
+    """The fake-agent script for one task under one policy. Grader side: reads the checker.
+
+    With `registry`, the oracle and wrong answers end with a line citing what
+    the calls return (see the module docstring).
+    """
     if policy not in POLICIES:
         raise ValueError(f"unknown policy {policy!r}; choose one of {', '.join(POLICIES)}")
     if task.checker_type not in SUPPORTED_CHECKERS:
@@ -237,4 +269,8 @@ def make_script(task, policy):
         answer = wrong_numbers(reference)
     else:
         answer = NO_DIGITS_WRONG_ANSWER
+    if registry is not None:
+        citations = _citations(steps, registry)
+        if citations:
+            answer = f"{answer}\n\nSources: {' '.join(citations)}"
     return AgentScript(task.id, policy, tuple(steps) + (Answer(answer),))

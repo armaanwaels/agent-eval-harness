@@ -72,7 +72,7 @@ _NUMBER = re.compile(r"(?<![\w.])-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 _CITATION = re.compile(r"\[(" + "|".join(CITATION_KINDS) + r"):[ \t]*([^\[\]\n]*?)[ \t]*\]")
 
 # Which tool results hold which citation kinds: (kind, field) for search hits and for a read.
-_SEARCH_FIELDS = {
+SEARCH_FIELDS = {
     "search_docs": ("doc", "doc_id"),
     "search_web": ("web", "url"),
     "search_papers": ("paper", "id"),
@@ -171,8 +171,8 @@ def retrieved_sources(tool_calls):
             continue
         if not isinstance(result, dict):
             continue
-        if tool in _SEARCH_FIELDS:
-            kind, key = _SEARCH_FIELDS[tool]
+        if tool in SEARCH_FIELDS:
+            kind, key = SEARCH_FIELDS[tool]
             hits = result.get("results")
             items = hits if isinstance(hits, list) else []
         elif tool in _READ_FIELDS:

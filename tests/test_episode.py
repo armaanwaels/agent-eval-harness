@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_eval_harness.checkers import CITATION_HELP
 from agent_eval_harness.energy_data import build_database
 from agent_eval_harness.episode import (
     DEFAULT_MAX_OBSERVATION_CHARS,
@@ -158,6 +159,8 @@ def test_agent_sees_the_history_grow():
     task_message = first[0]
     assert task_message["task"]["prompt"] == make_task().prompt
     assert [spec["name"] for spec in task_message["tools"]] == ["echo", "refuse", "big"]
+    assert list(task_message) == ["role", "turn", "task", "tools", "instructions"]
+    assert task_message["instructions"] == CITATION_HELP
 
 
 def test_answer_on_first_turn_uses_no_tools():
@@ -377,7 +380,7 @@ def test_record_fields_and_timing():
         "duration_s",
     ]
     assert record["format"] == TRANSCRIPT_FORMAT
-    assert record["format_version"] == TRANSCRIPT_VERSION == 1
+    assert record["format_version"] == TRANSCRIPT_VERSION == 2
     assert record["task"] == {"id": "demo-1", "family": "demo", "version": 1}
     assert record["agent"] == "script"
     assert record["limits"] == {
@@ -430,15 +433,16 @@ def _good_record():
     "change, message",
     [
         (lambda r: r.update(format="something/else"), "format"),
-        (lambda r: r.update(format_version=2), "format_version"),
-        (lambda r: r.update(format_version="1"), "format_version"),
+        (lambda r: r.update(format_version=1), "format_version"),
+        (lambda r: r.update(format_version=3), "format_version"),
+        (lambda r: r.update(format_version="2"), "format_version"),
         (lambda r: r.update(format_version=True), "format_version"),
-        (lambda r: r.update(format_version=1.0), "format_version"),
+        (lambda r: r.update(format_version=2.0), "format_version"),
         (lambda r: r.pop("turns"), "missing"),
         (lambda r: r.update(extra=1), "unknown"),
         (lambda r: r.update(end_reason="won"), "end_reason"),
     ],
-    ids=["format", "version", "version-text", "version-bool", "version-float", "missing-key", "unknown-key", "end-reason"],
+    ids=["format", "version-1", "version-3", "version-text", "version-bool", "version-float", "missing-key", "unknown-key", "end-reason"],
 )
 def test_read_rejects_bad_records(tmp_path, change, message):
     record = _good_record()
