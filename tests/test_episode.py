@@ -16,6 +16,7 @@ from agent_eval_harness.episode import (
     Agent,
     Answer,
     CallTools,
+    EpisodeRun,
     ToolRequest,
     TranscriptFormatError,
     read_transcripts,
@@ -317,6 +318,78 @@ def test_agent_needs_a_name():
 def test_task_tool_missing_from_registry_is_an_error():
     with pytest.raises(ValueError):
         run_episode(make_task(tools=("echo", "ghost")), Script([Answer("x")]), registry())
+
+
+# EpisodeRun: the same loop one turn at a time (slice 11)
+
+
+def _run_by_hand(actions, **kwargs):
+    kwargs.setdefault("clock", ticking_clock())
+    run = EpisodeRun(make_task(), "script", registry(), **kwargs)
+    for action in actions:
+        if run.done:
+            break
+        run.apply(action)
+    return run
+
+
+@pytest.mark.parametrize(
+    "actions,kwargs",
+    [
+        ([CallTools([ToolRequest("echo", {"text": "hi"})]), Answer("hi")], {}),
+        ([CallTools([ToolRequest("refuse", {})])] * 3, {"max_turns": 3}),
+        ([CallTools([ToolRequest("big", {"n": 50})]), "not an action"], {"max_observation_chars": 10}),
+        ([Answer("at once")], {}),
+    ],
+)
+def test_episode_run_matches_run_episode(actions, kwargs):
+    expected, _ = run(list(actions), **dict(kwargs))
+    by_hand = _run_by_hand(list(actions), **dict(kwargs))
+    assert by_hand.done
+    assert by_hand.episode().to_dict() == expected.to_dict()
+
+
+def test_episode_run_agent_failed_matches_run_episode():
+    class Boom(Agent):
+        name = "script"
+
+        def act(self, messages):
+            raise KeyError("sk-secret")
+
+    expected = run_episode(make_task(), Boom(), registry(), clock=ticking_clock())
+    by_hand = EpisodeRun(make_task(), "script", registry(), clock=ticking_clock())
+    by_hand.agent_failed(KeyError("sk-secret"))
+    assert by_hand.episode().to_dict() == expected.to_dict()
+    assert "sk-secret" not in json.dumps(by_hand.episode().to_dict())
+
+
+def test_episode_run_messages_are_fresh_copies():
+    run_ = EpisodeRun(make_task(), "script", registry(), clock=ticking_clock())
+    view = run_.messages()
+    view[0]["task"]["prompt"] = "changed"
+    view.append({"role": "agent", "answer": "forged"})
+    assert run_.messages()[0]["task"]["prompt"] == make_task().prompt
+    assert len(run_.messages()) == 1
+    assert run_.turns == 0 and not run_.done
+
+
+def test_episode_run_refuses_steps_after_the_end_and_early_records():
+    run_ = EpisodeRun(make_task(), "script", registry(), clock=ticking_clock())
+    with pytest.raises(RuntimeError, match="not over"):
+        run_.episode()
+    run_.apply(Answer("done"))
+    with pytest.raises(RuntimeError, match="over"):
+        run_.apply(Answer("again"))
+    with pytest.raises(RuntimeError, match="over"):
+        run_.agent_failed(ValueError())
+    assert run_.turns == 1
+
+
+def test_episode_run_checks_its_settings():
+    with pytest.raises(ValueError, match="max_turns"):
+        EpisodeRun(make_task(), "script", registry(), max_turns=0)
+    with pytest.raises(ValueError, match="name"):
+        EpisodeRun(make_task(), "", registry())
 
 
 # What the agent may and may not see

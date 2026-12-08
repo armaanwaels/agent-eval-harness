@@ -38,8 +38,8 @@ an agent's answer: 43 facts on the 16 tasks that have SQL checks, each with its 
 the SQL it came from and the number as the reference states it. It is written by
 `scripts/derive_numeric_facts.py` (rule in `src/agent_eval_harness/derive_facts.py`) and records the
 sha256 of `energy/v1.yaml`. The test suite derives it again and checks that the bytes match.
-Slice 11 combines these with the citation and trace checkers into one weighted `composite` per task,
-built from the task's tags and this file, so `energy/v1.yaml` does not change.
+`reward.py` combines these with the citation and trace checkers into one weighted `composite` per task,
+built from the task's tags and this file, so `energy/v1.yaml` does not change (see "Rewards" below).
 
 ## Checkers that grade an answer
 
@@ -55,6 +55,20 @@ plain data only, and names the checker code with `CHECKER_VERSION`.
 | `source_coverage` | `sources`: list of `sql`, `docs`, `web`, `arxiv`, `wikipedia` | the final answer holds a valid citation of each named source's kind |
 | `budget` | at least one of `max_turns`, `max_tool_calls`, `max_failed_calls` | the episode is within every limit given (score 1 or 0, needs no answer) |
 | `composite` | `components`: list of `{weight, check}`, weight above 0, no composite inside | every component passes; the score is the weighted mean of the component scores |
+
+## Rewards
+
+`reward(task, episode, facts)` in `src/agent_eval_harness/reward.py` grades one episode with the task's
+reward spec (`reward_spec(task, facts)`) and returns a value from 0 to 1, the components, `CHECKER_VERSION`
+and `REWARD_VERSION`.
+
+| Task checker | Reward spec |
+|---|---|
+| `reference_answer` | `composite`: `numeric_facts` from `facts` (weight 2, only when the task has derived facts), `valid_citations`, `source_coverage` of the `source:` tags, `used_tools` with the search tool of each source (`run_sql`, `search_docs`, `search_web`, `search_papers`, `search_wikipedia`), and `budget` (8 turns, 16 tool calls, 2 failed calls), weight 1 each |
+| any deterministic type | the task's own checker |
+
+An episode that did not end with a final answer gets 0, and `gate` says why. The weights and the budget are a
+first choice, not tuned; changing them needs a new `REWARD_VERSION`.
 
 ## Format (schema version 1)
 

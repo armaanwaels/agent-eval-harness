@@ -487,3 +487,48 @@ Slice 11: reward API. `reward(task, episode)` from 0 to 1 with its components an
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 8, 2026: slice 11 (reward API)
+
+**What was done**
+
+- `src/agent_eval_harness/reward.py`:
+  - `reward_spec(task, facts)`. For a `reference_answer` task (all 32 energy tasks), a weighted `composite`: `numeric_facts` from `facts` with weight `FACTS_WEIGHT` = 2 (only when the task has derived facts), then `valid_citations`, `source_coverage` of the `source:` tags, `used_tools` with the search tool of each source (`SOURCE_TOOLS`: sql `run_sql`, docs `search_docs`, web `search_web`, arxiv `search_papers`, wikipedia `search_wikipedia`), and `budget` (`BUDGET`: 8 turns, 16 tool calls, 2 failed calls), weight 1 each. A task with no source tag, an unknown source, or a source whose tool it does not allow is refused. Any other checker type must be deterministic and is its own reward spec; such a task may not have facts. Every spec passes `validate_spec`.
+  - `reward_specs(tasks, facts)`: the spec of every task, in order. Facts for a task id that is not in the list are refused.
+  - `reward(task, episode, facts)` returns a `Reward`: `task_id`, `value` (0 to 1), `passed`, `gate`, `checker_version`, `reward_version`, `components`. It takes an `Episode` or a transcript record and refuses an episode whose task id, family or version differs from the task.
+  - Answer gate: an episode that did not end with a final answer gets value 0 and `gate` "no final answer (end_reason ...)". The components are still listed. Without the gate, an episode that calls the right tools and never answers would collect the `used_tools` and `budget` weight (2 of 4 to 6), and a training loop would learn that not answering pays.
+  - `RewardEnv(task, registry, facts, agent_name)`: `reset()` gives the first message; `step(action)` gives `Step(observation, reward, done, info)`. The reward is 0 until the last step, then `reward(...).value`, with the full reward in `info["reward"]`. Step before reset, or after the end, raises.
+  - `REWARD_VERSION = "1"`. A test hashes `reward.py` and fails when it changes without a new version and a new hash line in `tests/test_reward.py`, the same rule as the checker files.
+- `episode.py`: the loop moved into `EpisodeRun` (`messages`, `apply`, `agent_failed`, `episode`). `run_episode` now drives it with an agent and `RewardEnv` drives it from a training loop, so both share one loop. The record format did not change (transcript version stays 2).
+- `tasks/README.md`: a "Rewards" section with the table above. README: one paragraph.
+
+**Tests run**
+
+- `tests/test_reward.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.reward'`. The new tests in `tests/test_episode.py` failed with `ImportError: cannot import name 'EpisodeRun'`.
+- They cover: the spec of a task with facts and one without, all 32 energy specs valid (16 with facts, tools always allowed by the task), facts not shared or changed, bad facts, unknown fact ids, missing or unknown sources, a missing tool, a deterministic task checker as its own spec; the reward equals the composite score and its components; the same reward twice, from an `Episode` and from its JSON record, inputs not changed; the gate for `turn_limit`, `bad_action` and `agent_error`; an episode of another task or version refused; the reward version hash.
+- `RewardEnv`: stepping the `wrong` script of t27 gives the same episode record (with the same ticking clock) and the same reward as `run_episode`; the first observation holds no reference text, SQL checks or tags; observations are copies; reset starts fresh; turn limit and bad action end with reward 0.
+- `EpisodeRun`: 4 action lists (answer, turn limit, bad action after a cut observation, answer at once) and an agent error give the same record as `run_episode`.
+- End to end with sockets blocked, the fake agent on the 28 offline energy tasks: `oracle` gets reward 1.0 on every task; `no_tools` gets less than 1 and does not pass on every task; `wrong` gets less than 1 on the 13 tasks with facts, and 1.0 on the other 15, where nothing deterministic reads the answer (the known gap from slice 10). This is a check of the reward code, not a result: no result file was written and none is reported.
+- `python -m pytest` on Python 3.13: 822 passed (781 before, 41 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 822 passed.
+- To check that the tests can fail, `reward.py` and the new `EpisodeRun` were broken on purpose in 20 ways, one at a time, with the hash test left out. 18 made the suite fail. 2 did not: dropping the "needs a source: tag" check (the empty `source_coverage` spec was refused later anyway, so the test now checks the message), and dropping an explicit numeric_facts type check that `validate_numeric_facts` already does (the duplicate check was removed, and a parametrized test covers three bad fact specs). After that, the source-tag break also fails the suite. The sources were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+232 lines in `reward.py` (about a quarter is the docstring), about 120 changed lines in `episode.py` (mostly moved code), 421 lines of new tests and 73 added to `test_episode.py`. Quickest review: the docstring of `reward.py`, then `_reference_answer_spec` and `reward`, then `EpisodeRun.apply` in `episode.py` next to the old loop in the diff.
+
+**Notes**
+
+- `reward` takes `facts` as a third argument instead of the plan's `reward(task, episode)`, so it reads no file and the same inputs always give the same value. Callers load facts once with `load_derived_checkers`.
+- `BUDGET` and `FACTS_WEIGHT` are a first choice, not tuned. With these weights a wrong answer with good citations still scores 4/6 on a task with facts. Revisit after the first real agent run (slice 27a), with a new `REWARD_VERSION`.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 12 done (1 to 11 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 12: fixed split v1. `splits/v1.json` assigns each task to train or held-out (seeded, balanced by source type) with a content hash; a test fails if tasks or the split change without a version bump; train-side code cannot load held-out answers.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

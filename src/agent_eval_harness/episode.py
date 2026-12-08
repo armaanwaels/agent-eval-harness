@@ -15,6 +15,10 @@ An episode is one agent working on one task. The loop:
    turns without answering, when it returns something that is not a valid
    action, or when it raises.
 
+`EpisodeRun` (slice 11) holds this loop one turn at a time. `run_episode`
+drives it with an agent; the reset and step wrapper in `reward.py` drives it
+from a training loop. The record format did not change.
+
 A turn is one call to `agent.act`. End reasons:
 
 - `answered`: the agent gave a final answer.
@@ -192,6 +196,120 @@ def _observation(record, turn, max_chars):
     }
 
 
+class EpisodeRun:
+    """One episode, one turn at a time.
+
+    `run_episode` drives it with an `Agent`. The reset and step wrapper in
+    `reward.py` drives it from a training loop. Both give the same record for
+    the same actions.
+
+    - `messages()`: a fresh plain copy of the messages so far.
+    - `apply(action)`: one turn with the agent's action.
+    - `agent_failed(exc)`: one turn in which the agent raised.
+    - `episode()`: the `Episode`, once `done`.
+    """
+
+    def __init__(
+        self,
+        task,
+        agent_name,
+        registry,
+        max_turns=DEFAULT_MAX_TURNS,
+        max_observation_chars=DEFAULT_MAX_OBSERVATION_CHARS,
+        clock=time.perf_counter,
+    ):
+        _whole_number(max_turns, "max_turns")
+        _whole_number(max_observation_chars, "max_observation_chars")
+        if not isinstance(agent_name, str) or not agent_name.strip():
+            raise ValueError("the agent needs a non-empty name")
+        self._task = task
+        self._agent_name = agent_name
+        self._max_turns = max_turns
+        self._max_chars = max_observation_chars
+        self._clock = clock
+        self._box = ToolBox(registry, task.tools, clock=clock)
+        self._start = clock()
+        self._messages = [
+            {"role": "task", "turn": 0, "task": task.agent_view(), "tools": self._box.specs(), "instructions": CITATION_HELP}
+        ]
+        self._final_answer = None
+        self._end_reason = None
+        self._error = None
+        self._turns = 0
+        self._duration = None
+
+    @property
+    def done(self):
+        return self._end_reason is not None
+
+    @property
+    def turns(self):
+        return self._turns
+
+    def messages(self):
+        return _plain(self._messages)
+
+    def _begin_turn(self):
+        if self.done:
+            raise RuntimeError("the episode is over")
+        self._turns += 1
+
+    def _end(self, reason, error=None):
+        self._end_reason = reason
+        self._error = error
+        self._duration = self._clock() - self._start
+
+    def agent_failed(self, exc):
+        """The agent raised on this turn. Only the exception type is kept."""
+        self._begin_turn()
+        self._end("agent_error", f"the agent raised {type(exc).__name__}")
+
+    def apply(self, action):
+        """Run one turn with `action`, an `Answer` or a `CallTools`."""
+        self._begin_turn()
+        turn = self._turns
+        problem = _bad_action_problem(action)
+        if problem:
+            self._end("bad_action", problem)
+            return
+        if isinstance(action, Answer):
+            self._messages.append({"role": "agent", "turn": turn, "answer": action.text})
+            self._final_answer = action.text
+            self._end("answered")
+            return
+        records = [self._box.call(request.tool, _plain_or_text(request.arguments)) for request in action.calls]
+        self._messages.append(
+            {
+                "role": "agent",
+                "turn": turn,
+                "tool_calls": [
+                    {"call_index": r.index, "tool": r.tool, "arguments": r.arguments} for r in records
+                ],
+            }
+        )
+        self._messages.extend(_observation(r, turn, self._max_chars) for r in records)
+        if turn >= self._max_turns:
+            self._end("turn_limit")
+
+    def episode(self):
+        """The record of the episode. Only once it is over."""
+        if not self.done:
+            raise RuntimeError("the episode is not over yet")
+        task = self._task
+        return Episode(
+            task={"id": task.id, "family": task.family, "version": task.version},
+            agent=self._agent_name,
+            limits={"max_turns": self._max_turns, "max_observation_chars": self._max_chars},
+            messages=tuple(self._messages),
+            tool_calls=tuple(call.to_dict() for call in self._box.calls),
+            final_answer=self._final_answer,
+            end_reason=self._end_reason,
+            error=self._error,
+            turns=self._turns,
+            duration_s=self._duration,
+        )
+
+
 def run_episode(
     task,
     agent,
@@ -201,64 +319,15 @@ def run_episode(
     clock=time.perf_counter,
 ):
     """Run one agent on one task with the tools of `registry` the task allows."""
-    _whole_number(max_turns, "max_turns")
-    _whole_number(max_observation_chars, "max_observation_chars")
-    if not isinstance(agent.name, str) or not agent.name.strip():
-        raise ValueError("the agent needs a non-empty name")
-    box = ToolBox(registry, task.tools, clock=clock)
-
-    start = clock()
-    messages = [
-        {"role": "task", "turn": 0, "task": task.agent_view(), "tools": box.specs(), "instructions": CITATION_HELP}
-    ]
-    final_answer = None
-    end_reason = "turn_limit"
-    error = None
-    turns = 0
-
-    while turns < max_turns:
-        turns += 1
+    run = EpisodeRun(task, agent.name, registry, max_turns, max_observation_chars, clock)
+    while not run.done:
         try:
-            action = agent.act(_plain(messages))
+            action = agent.act(run.messages())
         except Exception as exc:  # any agent failure ends the episode; keep only the type
-            end_reason = "agent_error"
-            error = f"the agent raised {type(exc).__name__}"
+            run.agent_failed(exc)
             break
-        problem = _bad_action_problem(action)
-        if problem:
-            end_reason = "bad_action"
-            error = problem
-            break
-        if isinstance(action, Answer):
-            messages.append({"role": "agent", "turn": turns, "answer": action.text})
-            final_answer = action.text
-            end_reason = "answered"
-            break
-        records = [box.call(request.tool, _plain_or_text(request.arguments)) for request in action.calls]
-        messages.append(
-            {
-                "role": "agent",
-                "turn": turns,
-                "tool_calls": [
-                    {"call_index": r.index, "tool": r.tool, "arguments": r.arguments} for r in records
-                ],
-            }
-        )
-        messages.extend(_observation(r, turns, max_observation_chars) for r in records)
-
-    duration = clock() - start
-    return Episode(
-        task={"id": task.id, "family": task.family, "version": task.version},
-        agent=agent.name,
-        limits={"max_turns": max_turns, "max_observation_chars": max_observation_chars},
-        messages=tuple(messages),
-        tool_calls=tuple(call.to_dict() for call in box.calls),
-        final_answer=final_answer,
-        end_reason=end_reason,
-        error=error,
-        turns=turns,
-        duration_s=duration,
-    )
+        run.apply(action)
+    return run.episode()
 
 
 # JSONL files

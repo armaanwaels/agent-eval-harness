@@ -37,6 +37,8 @@ The first checkers that grade an agent's answer are in `checkers.py`. `numeric_f
 
 Trace checkers are in `trace_checkers.py`: `used_tools` (each named tool has a successful call), `source_coverage` (the answer cites each source type the task needs, with a valid citation) and `budget` (turns, tool calls and failed calls within limits). `checker_registry.py` runs any checker by its type, combines several into a weighted `composite`, and names the checker code with a version string; a test fails if the checker code changes without a new version.
 
+The reward API is in `reward.py`. `reward(task, episode, facts)` gives one value from 0 to 1 with every component's result, the checker version and the reward version. Each energy task is graded by a weighted `composite` built from its `source:` tags and its derived facts: `numeric_facts` (weight 2, on the 16 tasks that have them), `valid_citations`, `source_coverage`, `used_tools` and `budget` (weight 1 each). An episode with no final answer gets 0. `RewardEnv` wraps one task as `reset` and `step` for a training loop, with the reward on the last step. On the 16 energy tasks with no derived facts, nothing deterministic reads the answer's content, so a wrong answer with valid citations still gets the full reward there; the judge and the synthetic task families are planned to close that gap.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.
