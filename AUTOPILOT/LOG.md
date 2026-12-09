@@ -532,3 +532,47 @@ Slice 12: fixed split v1. `splits/v1.json` assigns each task to train or held-ou
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 9, 2026: slice 12 (fixed split v1)
+
+**What was done**
+
+- `src/agent_eval_harness/splits.py`:
+  - `make_split(tasks, facts, version)`. Strata are each `source:<type>` tag and `numeric_facts` (tasks with derived facts). round(n * 3/8) tasks are held out. Candidate k (0 to 999) orders the tasks by sha256 of `"<seed>:<k>:<id>"` and holds out the first ones; the candidate with the lowest sum over strata of |held out - 3/8 * total| wins, the lowest k on a tie. Seed 12. The order comes from hashes of the ids, so the same tasks give the same split in any order and any Python version.
+  - `task_content_hash(task, derived)`: sha256 of canonical JSON of `Task.to_dict()` (reference answer included) and the task's derived `numeric_facts` checker.
+  - `parse_split` / `load_split`: strict reading (unknown or missing keys, format and version, side names, duplicate ids, hash shape, counts, combined hash, both sides non-empty, file paths relative and inside the repository).
+  - `check_split(split, tasks, facts)`: refuses a new task, a missing task, or a task whose content hash changed, naming the task and saying a new split version is needed.
+  - `load_side(side, split_path, root)`: checks the split against the task and facts files it names, then returns a `SplitSide` with only that side's tasks and facts. The other side's ids are kept only as sha256 hashes, so `train.task(<held-out id>)` raises `HeldOutError` ("... is held out in split v1; the train side cannot load it") while the object holds no held-out id.
+  - `main` and `scripts/make_split.py`: writes `splits/v1.json` only if it does not exist (a committed split is never rewritten); `--check` compares it with a fresh run.
+- `splits/v1.json`: 32 tasks, 20 train and 12 held out, chosen candidate 65. Held out: t05, t08, t10, t12, t14, t20, t22, t24, t25, t26, t29, t31. Per stratum (held out / total): sql 6/16, docs 6/17, web 4/12, arxiv 2/6, wikipedia 2/4, numeric_facts 6/16. Each is within half a task of 3/8 of its total, which is the lowest imbalance possible here (13/8 in total).
+- `splits/README.md` (format, rule, hashes, loading one side, and that this is a code boundary, not a security boundary). README: one paragraph.
+
+**Tests run**
+
+- `tests/test_splits.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.splits'`.
+- After the code was written, 1 test failed: the test expected the strata of t02 in the order docs, web, but its tags are web, docs and strata keep tag order. The test was wrong and was fixed.
+- They cover: the committed file pinned by sha256 (`KNOWN_SPLIT_FILES`, the same rule as the checker and reward hashes) and equal to a fresh run of the rule; the split matches the current tasks; sizes 20 and 12; every stratum within half a task of 3/8 and on both sides; the content hash sees a changed prompt, reference, tag or fact; `check_split` refuses a changed task, a changed fact, a new task and a missing task; 17 kinds of malformed split data; the same split from reversed task order; another seed gives another split; inputs not changed; bad settings; the train side holds only train tasks and facts, no held-out id, no held-out reference text and no held-out SQL text (serialized in full); the two sides are disjoint and cover all 32; a held-out task asked for by name is refused; `reward_specs` works on the train side's tasks and facts; a changed task file makes `load_side` fail; the script's `--check` passes, fails on a changed file, and the script refuses to overwrite.
+- `python -m pytest` on Python 3.13: 874 passed (822 before, 52 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 874 passed.
+- To check that the tests can fail, `splits.py` was broken on purpose in 19 ways, one at a time, with the pinned-file test left out. All 19 made the suite fail. The source was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+397 lines in `splits.py` (about 50 are the docstring and the rule text), 409 lines of tests, a 25-line script, a README in `splits/`, and the 32-row `splits/v1.json`. Quickest review: the docstring of `splits.py`, then `make_split`, `check_split` and `load_side`, then `splits/v1.json`.
+
+**Notes**
+
+- 3/8 held out is a first choice, not tuned. 12 held-out tasks is a small set: a before and after comparison on it will have wide intervals. Split v2 (slice 31, about 68 tasks) keeps these 12 held out and adds more.
+- 2 of the 12 held-out tasks (t14, t25) need Wikipedia, so only 10 held-out tasks can run offline until the snapshot is committed.
+- The derived facts file and `reward.py` were not changed. `load_derived_checkers` still reads all facts; training code should use `load_side`.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 13 done (1 to 12 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 13: command line. `run` (agent, split, output file) and `score`, plus the result file format: one row per task and a summary computed only from the rows.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

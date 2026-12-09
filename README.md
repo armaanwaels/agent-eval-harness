@@ -39,6 +39,8 @@ Trace checkers are in `trace_checkers.py`: `used_tools` (each named tool has a s
 
 The reward API is in `reward.py`. `reward(task, episode, facts)` gives one value from 0 to 1 with every component's result, the checker version and the reward version. Each energy task is graded by a weighted `composite` built from its `source:` tags and its derived facts: `numeric_facts` (weight 2, on the 16 tasks that have them), `valid_citations`, `source_coverage`, `used_tools` and `budget` (weight 1 each). An episode with no final answer gets 0. `RewardEnv` wraps one task as `reset` and `step` for a training loop, with the reward on the last step. On the 16 energy tasks with no derived facts, nothing deterministic reads the answer's content, so a wrong answer with valid citations still gets the full reward there; the judge and the synthetic task families are planned to close that gap.
 
+The fixed split is in `splits/v1.json` (see `splits/README.md`): 20 train and 12 held-out energy tasks, chosen by a seeded rule that keeps each source type and the tasks with numeric facts close to 3/8 held out. Each task has a content hash, so a task that changes after the split is caught. `load_side("train", ...)` in `splits.py` gives training code the train tasks and their facts only.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.

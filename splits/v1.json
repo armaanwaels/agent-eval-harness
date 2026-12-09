@@ -1,0 +1,209 @@
+{
+  "format": "agent-eval-harness/split",
+  "format_version": 1,
+  "split_version": 1,
+  "rule": "Strata: each source:<type> tag, and numeric_facts for tasks with derived facts. round(n * heldout_fraction) tasks are held out. Candidate k orders the tasks by sha256('<seed>:<k>:<task id>') and holds out the first ones. The chosen candidate has the lowest sum over strata of |held out - heldout_fraction * total|, the lowest k on a tie.",
+  "seed": 12,
+  "heldout_fraction": "3/8",
+  "candidates": 1000,
+  "chosen_candidate": 65,
+  "task_files": [
+    "tasks/energy/v1.yaml"
+  ],
+  "facts_files": [
+    "tasks/energy/v1.numeric_facts.json"
+  ],
+  "counts": {
+    "train": 20,
+    "heldout": 12
+  },
+  "strata": {
+    "numeric_facts": {
+      "total": 16,
+      "heldout": 6
+    },
+    "source:arxiv": {
+      "total": 6,
+      "heldout": 2
+    },
+    "source:docs": {
+      "total": 17,
+      "heldout": 6
+    },
+    "source:sql": {
+      "total": 16,
+      "heldout": 6
+    },
+    "source:web": {
+      "total": 12,
+      "heldout": 4
+    },
+    "source:wikipedia": {
+      "total": 4,
+      "heldout": 2
+    }
+  },
+  "content_sha256": "b90d8e421da65c355d4e7749496e34b179642a376460c0037dc4d492ea414fc9",
+  "tasks": [
+    {
+      "id": "t01-us-nuclear-share",
+      "side": "train",
+      "content_sha256": "f809266f994ce48160b9a050549c9179b366a70fd6f7ceb21d30a295881f575e"
+    },
+    {
+      "id": "t02-ercot-peak",
+      "side": "train",
+      "content_sha256": "9a4ccf0cedddbc2d5bf27a008a5277d067a14cfe6c11c219fdd48ad7d189969f"
+    },
+    {
+      "id": "t03-battery-growth",
+      "side": "train",
+      "content_sha256": "3b7583510d0270685552b47c013595ed5d8475898c17ebd0ef05d34889648c15"
+    },
+    {
+      "id": "t04-caiso-solar",
+      "side": "train",
+      "content_sha256": "81fb13100aecf12a996e54a6680baa6a59e4fb69718ecb77f01ba7f4fd189fb4"
+    },
+    {
+      "id": "t05-sunzia",
+      "side": "heldout",
+      "content_sha256": "7caa026f256715e26a50815c7fe70eb591f9127dd536386f0ecdd0f843a17d13"
+    },
+    {
+      "id": "t06-china-nuclear",
+      "side": "train",
+      "content_sha256": "44ec833ca157bc86c8f5e565bab9d5124968a8b05e3fc8f977f97ea3eb25ef50"
+    },
+    {
+      "id": "t07-uranium",
+      "side": "train",
+      "content_sha256": "1abe135d644835371b7b7fe263efda56fa083d4400e6f47ef60f122f8fe07559"
+    },
+    {
+      "id": "t08-nyiso-solar",
+      "side": "heldout",
+      "content_sha256": "8cdce899f6e19f8d4a500a72238de751e7b4c10fd875a53d3dd854c2ddb7a121"
+    },
+    {
+      "id": "t09-chpe-canada",
+      "side": "train",
+      "content_sha256": "34c38553b6849e6bd44be280124973b26dbf9714ca0cc7f8abf8f2c0b534d944"
+    },
+    {
+      "id": "t10-hydrogen",
+      "side": "heldout",
+      "content_sha256": "9053e5c17483a6a2a3536cd6c2bdb64728ad7775bfe2a687358713689d50e2ff"
+    },
+    {
+      "id": "t11-geothermal",
+      "side": "train",
+      "content_sha256": "b8486ee6e085877fec86dcfe6f41be999e120b4c46b1ae9b1226685ad2ae8381"
+    },
+    {
+      "id": "t12-biomass",
+      "side": "heldout",
+      "content_sha256": "f31f53aed652f97fb10677fa59e2499163d745909023142154a91e31054d32e3"
+    },
+    {
+      "id": "t13-germany-coal",
+      "side": "train",
+      "content_sha256": "bfdf76e35eec36fb15e4a55b2b195c5809af97392d979551bef587c587c3d97c"
+    },
+    {
+      "id": "t14-uk-coal",
+      "side": "heldout",
+      "content_sha256": "3cf0db082c5ea658416cdb9cae3fd21078a7adb9f71ca3fdfc77b71c7c442fc4"
+    },
+    {
+      "id": "t15-perovskite",
+      "side": "train",
+      "content_sha256": "8b78450ab6f2b228956f47412d8aa2e20a31981153f48a08eeb01a8208473619"
+    },
+    {
+      "id": "t16-offshore-wind-forecast",
+      "side": "train",
+      "content_sha256": "4b9c0f1ebe357552ac9ffea90a67bc5d47e908c90bbd96de40f809655eae20ce"
+    },
+    {
+      "id": "t17-smr-vogtle",
+      "side": "train",
+      "content_sha256": "969e209cdeb41a96a4a10d5af8ed010c74e34048a2e716fcd8482a774bf2459f"
+    },
+    {
+      "id": "t18-carbon-intensity",
+      "side": "train",
+      "content_sha256": "fe6b4612ac3ed53a3458f9b080e1a8207b3a43e2cf1d9934a5043a75d8edb089"
+    },
+    {
+      "id": "t19-lng",
+      "side": "train",
+      "content_sha256": "8aa1bdd2d35f43be34947efd3da361fbb2929251a128bca6110f5981b2ce2c37"
+    },
+    {
+      "id": "t20-india-solar",
+      "side": "heldout",
+      "content_sha256": "7074a9d28bd1105aa77e223382c8d31b1764a0aa1b21b6096a90d291312237bd"
+    },
+    {
+      "id": "t21-world-solar-wind",
+      "side": "train",
+      "content_sha256": "ef81e819421516be2bcb643f47bd94749f4cba7301fa0560ba68f3ab378ad8de"
+    },
+    {
+      "id": "t22-puerto-rico",
+      "side": "heldout",
+      "content_sha256": "f6e32668f388f02336b18bf740a59ae2fa4a0679505abef1e8bd1266571a78f9"
+    },
+    {
+      "id": "t23-pumped-storage",
+      "side": "train",
+      "content_sha256": "657759de3f2dc7f4dd5c769d99c115d72404de81b83576dd9b0b51b960c832d1"
+    },
+    {
+      "id": "t24-norway-hydro",
+      "side": "heldout",
+      "content_sha256": "7782060dca54c895b5a775c80a9445af60c00874576738ea8332ee2827d340cf"
+    },
+    {
+      "id": "t25-capacity-factor",
+      "side": "heldout",
+      "content_sha256": "b44c43077fe2c0e098a36fac3110fb6b157dd4e4e8b00878c091cd48d0260999"
+    },
+    {
+      "id": "t26-brazil-hydro",
+      "side": "heldout",
+      "content_sha256": "10f7229e0e418aeb9c9bd22d76d6124fe705f19066ae0aa5bfad38d11179ed43"
+    },
+    {
+      "id": "t27-us-generation-mix",
+      "side": "train",
+      "content_sha256": "fae3836069202410239e55992d8effedf856d7e3ef49e99b20fa5d99d1471c1b"
+    },
+    {
+      "id": "t28-iceland",
+      "side": "train",
+      "content_sha256": "e8dc833eacee85601319dc7af465f25888acceff779cdc8032d87715dcc3bce6"
+    },
+    {
+      "id": "t29-storage-and-renewables-research",
+      "side": "heldout",
+      "content_sha256": "2c4c6f4d1dbaac0d76839901f03dd80b098834fdb824fa784744c334bf9477a8"
+    },
+    {
+      "id": "t30-renewable-markets",
+      "side": "train",
+      "content_sha256": "d98d28caba58f496c9546b4798a7fa76741c008f834cc4b8db11695064f5f5a7"
+    },
+    {
+      "id": "t31-china-solar-share",
+      "side": "heldout",
+      "content_sha256": "394b834b84b8e5e02e1df43f18bc11a2ca4e99a707da95d8ad769d8fc7ed75b7"
+    },
+    {
+      "id": "t32-france-nuclear",
+      "side": "train",
+      "content_sha256": "54ab979be1a026c8ca3439871109c1d86b50530b0349c828fce5b580a9df4eb5"
+    }
+  ]
+}
