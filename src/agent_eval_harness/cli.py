@@ -1,27 +1,114 @@
 """Command line entry point.
 
-Only `--version` exists so far. The `run`, `score` and later commands are
-added by the slices listed in AUTOPILOT/PLAN.md.
+    python -m agent_eval_harness --version
+    python -m agent_eval_harness run   --agent fake:oracle --split splits/v1.json --side heldout --out runs/t.jsonl
+    python -m agent_eval_harness score --split splits/v1.json --side heldout --transcripts runs/t.jsonl --out results/r.json
+
+`run` runs one agent on every task of one split side that the committed
+data can serve offline, and writes one transcript line per task (format in
+`episode.py`). It builds the energy database in a temporary folder from the
+committed CSV. Tasks it cannot run (the Wikipedia tasks while no snapshot is
+committed) are named on the screen and left out of the file.
+
+`score` grades a transcript file against the same split side and writes a
+result file (format in `results.py`): one row per task of the side, tasks
+with no transcript as "not_run", and a summary computed only from the rows.
+
+The only agent so far is the scripted fake agent, `fake:<policy>` with a
+policy from `fake_agent.POLICIES`. Model backends come in slice 27.
+
+Both commands refuse to overwrite an output file. Errors print one
+`error: ...` line and exit with code 2.
 """
 
 import argparse
+import hashlib
+import sys
+import tempfile
+from pathlib import Path
 
 from agent_eval_harness import __version__
 
+from .energy_data import EnergyDataError, build_database, verify_snapshot
+from .episode import TranscriptFormatError, read_transcripts, run_episode, write_transcripts
+from .fake_agent import POLICIES, ScriptedAgent, make_script
+from .fixture_tools import offline_registry, offline_sources, runnable_offline
+from .results import ResultError, build_result, render_summary, write_result
+from .splits import SIDES, SplitError, load_side
+
 PROG = "agent-eval-harness"
+FAKE_PREFIX = "fake:"
+
+
+class CommandError(Exception):
+    """A command cannot go on. The message is shown as one error line."""
+
+
+def _fake_policy(agent):
+    if not agent.startswith(FAKE_PREFIX) or agent[len(FAKE_PREFIX):] not in POLICIES:
+        choices = ", ".join(FAKE_PREFIX + p for p in POLICIES)
+        raise CommandError(f"unknown agent {agent!r}; the agents so far are {choices}")
+    return agent[len(FAKE_PREFIX):]
+
+
+def _side_arguments(parser):
+    parser.add_argument("--split", type=Path, required=True, help="split file, such as splits/v1.json")
+    parser.add_argument("--side", choices=SIDES, required=True, help="which side of the split")
+    parser.add_argument("--out", type=Path, required=True, help="output file; must not exist")
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository folder (default: current folder)")
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(
-        prog=PROG,
-        description="Multi-turn agent evaluation harness.",
-    )
-    parser.add_argument(
-        "--version",
-        action="store_true",
-        help="print the version and exit",
-    )
+    parser = argparse.ArgumentParser(prog=PROG, description="Multi-turn agent evaluation harness.")
+    parser.add_argument("--version", action="store_true", help="print the version and exit")
+    commands = parser.add_subparsers(dest="command")
+
+    run = commands.add_parser("run", help="run an agent on one side of a split and write transcripts")
+    run.add_argument("--agent", required=True, help="fake:<policy>, policy one of " + ", ".join(POLICIES))
+    _side_arguments(run)
+
+    score = commands.add_parser("score", help="grade a transcript file and write a result file")
+    score.add_argument("--transcripts", type=Path, required=True, help="transcript file written by run")
+    _side_arguments(score)
     return parser
+
+
+def _run(args):
+    policy = _fake_policy(args.agent)
+    if args.out.exists():
+        raise CommandError(f"{args.out} already exists")
+    side = load_side(args.side, args.split, args.root)
+    data = args.root / "data"
+    csv_path = data / "energy" / "owid_energy.csv"
+    verify_snapshot(csv_path)
+    sources = offline_sources(data)
+    runnable = [task for task in side.tasks if runnable_offline(task, sources)]
+    skipped = [task.id for task in side.tasks if task not in runnable]
+    if not runnable:
+        raise CommandError(f"no task on the {side.side} side can run with the committed data")
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "energy.sqlite"
+        build_database(csv_path, db_path)
+        registry = offline_registry(data, db_path)
+        episodes = [run_episode(task, ScriptedAgent(make_script(task, policy, registry)), registry) for task in runnable]
+    write_transcripts(args.out, episodes)
+    print(f"ran {len(runnable)} of {len(side.tasks)} tasks on split v{side.split_version} {side.side}; wrote {args.out}")
+    if skipped:
+        print("not run, no offline data for their sources: " + ", ".join(skipped))
+    return 0
+
+
+def _score(args):
+    if args.out.exists():
+        raise CommandError(f"{args.out} already exists")
+    side = load_side(args.side, args.split, args.root)
+    records = read_transcripts(args.transcripts)
+    digest = hashlib.sha256(args.transcripts.read_bytes()).hexdigest()
+    result = build_result(side, args.split.as_posix(), records, args.transcripts.as_posix(), digest)
+    write_result(args.out, result)
+    print(render_summary(result))
+    print(f"wrote {args.out}")
+    return 0
 
 
 def main(argv=None):
@@ -31,5 +118,12 @@ def main(argv=None):
     if args.version:
         print(f"{PROG} {__version__}")
         return 0
-    parser.print_help()
-    return 0
+    commands = {"run": _run, "score": _score}
+    if args.command not in commands:
+        parser.print_help()
+        return 0
+    try:
+        return commands[args.command](args)
+    except (CommandError, SplitError, ResultError, TranscriptFormatError, EnergyDataError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2

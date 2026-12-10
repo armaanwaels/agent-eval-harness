@@ -25,6 +25,13 @@ python -m pytest
 python -m agent_eval_harness --version
 ```
 
+Run an agent on one side of the split and grade it (the only agent so far is the scripted fake agent, `fake:oracle`, `fake:wrong` or `fake:no_tools`):
+
+```
+python -m agent_eval_harness run --agent fake:oracle --split splits/v1.json --side heldout --out runs/heldout.jsonl
+python -m agent_eval_harness score --split splits/v1.json --side heldout --transcripts runs/heldout.jsonl --out results/heldout.json
+```
+
 The task file format is described in `tasks/README.md`. The first task set, `tasks/energy/v1.yaml`, holds the 32 orchestrator tasks, imported unchanged with their reference answers. The energy data behind their SQL checks, with its licence note, is in `data/energy/`; `python scripts/check_energy_sql.py` rebuilds the database in a temporary folder and reruns those checks.
 
 Tools live in `src/agent_eval_harness/tools.py` (interface, registry, and a record of every call with its arguments, result or error, and duration). The first tool, `run_sql` in `sql_tool.py`, runs one read-only SELECT. The offline search and read tools (`search_docs`, `read_doc`, `search_web`, `read_article`, `search_papers`) are in `fixture_tools.py`. They use plain keyword search over committed text snapshots, described with their licences in `data/eia/` and `data/arxiv/`. 28 of the 32 energy tasks can run offline. The other 4 need Wikipedia: `python scripts/snapshot_wikipedia.py` fetches their pages once into `data/wikipedia/` with revision ids, retrieval date and licence, and `search_wikipedia` and `read_wikipedia` read that snapshot. No snapshot is committed yet.
@@ -40,6 +47,8 @@ Trace checkers are in `trace_checkers.py`: `used_tools` (each named tool has a s
 The reward API is in `reward.py`. `reward(task, episode, facts)` gives one value from 0 to 1 with every component's result, the checker version and the reward version. Each energy task is graded by a weighted `composite` built from its `source:` tags and its derived facts: `numeric_facts` (weight 2, on the 16 tasks that have them), `valid_citations`, `source_coverage`, `used_tools` and `budget` (weight 1 each). An episode with no final answer gets 0. `RewardEnv` wraps one task as `reset` and `step` for a training loop, with the reward on the last step. On the 16 energy tasks with no derived facts, nothing deterministic reads the answer's content, so a wrong answer with valid citations still gets the full reward there; the judge and the synthetic task families are planned to close that gap.
 
 The fixed split is in `splits/v1.json` (see `splits/README.md`): 20 train and 12 held-out energy tasks, chosen by a seeded rule that keeps each source type and the tasks with numeric facts close to 3/8 held out. Each task has a content hash, so a task that changes after the split is caught. `load_side("train", ...)` in `splits.py` gives training code the train tasks and their facts only.
+
+The command line is in `cli.py`. `run` runs an agent on every task of one split side that the committed data can serve offline and writes a transcript file; tasks it cannot run are named on the screen. `score` grades a transcript file and writes a result file (format in `results.py`): one row per task of the side, with the reward, its components, the end reason, turns, tool calls and wall time, tasks with no transcript marked `not_run`, and a summary computed only from the rows. Reading a result file fails if the summary does not match the rows. Both commands refuse to overwrite a file. A result from the scripted fake agent is marked `scripted` and is a check of the harness, not a measurement.
 
 ## Results
 

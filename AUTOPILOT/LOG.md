@@ -576,3 +576,49 @@ Slice 13: command line. `run` (agent, split, output file) and `score`, plus the 
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 10, 2026: slice 13 (command line)
+
+**What was done**
+
+- `src/agent_eval_harness/cli.py`: two commands.
+  - `run --agent fake:<policy> --split <file> --side train|heldout --out <file> [--root <folder>]`. Loads the side with `load_side`, checks the energy CSV hash, builds the SQLite database in a temporary folder, runs the scripted fake agent on every task of the side that the committed data can serve offline, and writes one transcript line per task. Tasks it cannot run are named on the screen ("not run, no offline data for their sources: ...") and left out of the file.
+  - `score --split <file> --side train|heldout --transcripts <file> --out <file> [--root <folder>]`. Grades the transcripts with the reward API and writes a result file. Prints a short summary read from the result.
+  - The only agent so far is `fake:oracle`, `fake:wrong` or `fake:no_tools`. Anything else is refused and the message lists the choices. Model backends come in slice 27.
+  - Both commands refuse an output file that exists, before doing any work. Errors print one `error: ...` line and exit 2. With no command, the help is printed as before.
+- `src/agent_eval_harness/results.py`: the result file format, version 1.
+  - Header: `agent` (`name`, and `scripted`, true when the name starts with `scripted:`), `split` (file, version, side), `transcripts` (file and sha256), `checker_version`, `reward_version`.
+  - `rows`: one per task of the side, in the side's order. A "scored" row has `value`, `passed` and `gate` from `reward(...)`, `end_reason`, `turns`, `tool_calls` (a count) and `duration_s` from the transcript, and each component's checker, weight, score and passed. A task with no transcript gets a "not_run" row: nulls, passed false, no components.
+  - `summary = summarize(rows)`: tasks, scored, not_run, passed, `pass_rate_scored`, `pass_rate_all` (a task not run counts as not passed), `mean_reward_scored`, and a count per end reason. Rounded to 6 places, null when nothing is scored.
+  - `read_result` and `parse_result` refuse a file whose summary is not exactly `summarize(rows)`, so a number in a summary always comes from the rows and a row edited by hand is caught. They also refuse unknown or missing keys, keys out of order, a bad status, a duplicate task, a value outside 0 to 1, a not_run row with values, a bad hash, and a `scripted` flag that does not match the name.
+  - Building refuses a transcript of a task on the other side (the split's own message: "t05-sunzia is held out in split v1; the train side cannot load it"), a task not in the split, two transcripts of one task, transcripts from more than one agent, no transcript at all, and a transcript of another task version.
+- README: the two commands and one paragraph.
+
+**Tests run**
+
+- `tests/test_results.py` and `tests/test_cli.py` were written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.results'`.
+- They cover: one row per task in side order with the keys in order; the header; every scored row equal to what the reward API gives for that transcript; not_run rows; the summary worked by hand and with nothing scored; the oracle passing every scored held-out task; the wrong policy failing exactly the scored tasks that have facts; inputs not changed; the same records give the same result; the six refusals above; write and read round trip; no overwrite; 19 kinds of malformed result, each with a fresh summary so it is caught by its own check and not by the summary check; a summary or row changed by hand; bad JSON; a non-scripted agent name. Through `main`: `run` then `score` on held-out with `oracle` and on train with `wrong`; scoring the same transcripts twice gives the same bytes; transcripts from the train side scored as held-out are refused; no overwrite for either command; 4 unknown agent names; a missing `--side`; a bad transcript file; a missing split file.
+- `python -m pytest` on Python 3.13: 931 passed (874 before, 57 new).
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 931 passed.
+- To check that the tests can fail, `results.py` and `cli.py` were broken on purpose in 21 ways, one at a time. The first pass: 14 made the suite fail. The 7 that did not were 3 row checks and the scripted flag check in `parse_result` (the summary check caught those cases first, so the tests now recompute the summary), the `scripted` flag being always true (a test with a non-scripted name was added), and the early "already exists" check in `run` (the transcript writer refuses anyway; the test now checks the message, which shows no episode ran). After the fixes all 21 make the suite fail. One more break was written wrongly (it left the check in place) and is not counted. The sources were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+313 lines in `results.py` (about 45 are the docstring), 129 in `cli.py`, 347 lines of tests in `test_results.py` and 144 in `test_cli.py`. Quickest review: the docstring of `results.py`, then `build_result`, `summarize` and `parse_result`, then `_run` and `_score` in `cli.py`.
+
+**Notes**
+
+- Run by hand on held-out with `fake:wrong`, the commands work end to end and print a summary marked "scripted fake agent: a check of the harness, not a measurement". That is a check of the code, not a result: no result file was committed and none is reported.
+- The 2 held-out Wikipedia tasks (t14, t25) show up as `not_run` until the snapshot is committed. `pass_rate_all` counts them as not passed; `pass_rate_scored` leaves them out. Any report must say which one it uses.
+- `duration_s` is wall time, so two runs differ there. Scoring one transcript file twice gives the same bytes.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 14 done (1 to 13 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 14: workspace tasks. A task type where the agent edits files in a working folder and a hidden test suite grades it, with 4 seed tasks of synthetic content.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

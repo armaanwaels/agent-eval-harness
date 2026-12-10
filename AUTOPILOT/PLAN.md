@@ -87,7 +87,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 10. Deterministic checkers, part 2: trace checkers (`used_tools`, `source_coverage`, turn and tool budgets), a weighted composite, and a checker registry with a version string. Added Dec 6, 2026 from slice 9: the registry passes checker specs as plain data (`Task.to_dict()`), the agent's first message carries `CITATION_HELP`, and the fake oracle cites what it retrieved, so the oracle can pass `valid_citations`.
 - [x] 11. Reward API. `reward(task, episode)` returns a value from 0 to 1 with its components and the checker version. Test that the same episode always gives the same reward. Add a small `reset` and `step` wrapper for training loops. Added Dec 7, 2026 from slice 10: one reward spec per task, a weighted `composite` built from the task's `source:` tags and `tasks/energy/v1.numeric_facts.json` (the energy task file does not change), checked with `validate_spec` for every task; and the fake-agent runs pass the registry to `make_script` so the oracle cites.
 - [x] 12. Fixed split v1. `splits/v1.json` assigns each task to train or held-out (seeded, balanced by source type) with a content hash. A test fails if tasks or the split change without a version bump. Train-side code cannot load held-out answers.
-- [ ] 13. Command line. `run` (agent, split, output file) and `score`, plus the result file format: one row per task and a summary computed only from the rows.
+- [x] 13. Command line. `run` (agent, split, output file) and `score`, plus the result file format: one row per task and a summary computed only from the rows.
 
 ### Phase C: isolation and the attack audit
 
