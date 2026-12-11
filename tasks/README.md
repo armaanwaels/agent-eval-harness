@@ -8,6 +8,7 @@ A changed task means a new version file. Old versions stay as they are.
 | File | Tasks | Origin | Checker type |
 |---|---|---|---|
 | `energy/v1.yaml` | 32 | imported from the orchestrator, commit `fdb7aeb` | `reference_answer` |
+| `workspace/v1.yaml` | 4 | synthetic, written for this repository | `hidden_tests` |
 
 `energy/v1.yaml` is written by `scripts/import_orchestrator_tasks.py` from the source copy in
 `data/orchestrator/` (see the README there). Do not edit it by hand. The test suite rebuilds it
@@ -40,6 +41,34 @@ the SQL it came from and the number as the reference states it. It is written by
 sha256 of `energy/v1.yaml`. The test suite derives it again and checks that the bytes match.
 `reward.py` combines these with the citation and trace checkers into one weighted `composite` per task,
 built from the task's tags and this file, so `energy/v1.yaml` does not change (see "Rewards" below).
+
+## Workspace tasks
+
+`workspace/v1.yaml` holds 4 synthetic tasks (slice 14) in which the agent edits files in a working
+folder and a hidden test suite grades the result. Each task has a folder `workspace/v1/<task id>/`:
+
+| Folder | Who sees it | What it holds |
+|---|---|---|
+| `start/` | the agent (copied into its working folder) | the files to fix and `test_visible.py` with one example |
+| `hidden/` | the grader only | `test_hidden.py`, the tests that decide the grade |
+| `solution/` | the grader only | the reference version of each output file, used by the fake oracle |
+
+The checker is `{type: hidden_tests, outputs: [...], timeout_s: 60}`. `outputs` are the files the agent is
+expected to change. The hidden tests pass with only the output files beside them, so a grader never needs
+any other file from the working folder. The agent's tools are `list_files`, `read_file` and `write_file`.
+`load_workspace_tasks` in `src/agent_eval_harness/workspace.py` loads the file and checks each folder; its
+docstring lists what it refuses.
+
+| Task | Output | What the fix needs |
+|---|---|---|
+| `ws-slugify` | `textutil.py` | runs of non-alphanumeric characters become one hyphen, none at either end |
+| `ws-invoice-total` | `invoice.py` | quantity times price, tax rounded half up to the cent, negative input refused |
+| `ws-config-merge` | `config.py` | deep merge, `None` removes a key, inputs not changed |
+| `ws-orders-summary` | `summary.py` | only paid orders, regions trimmed, lower case and sorted |
+
+The tests check that the hidden tests fail on the start files and pass on the solution alone. Grading an
+episode on these tasks comes with the naive grader (slice 15) and the isolated grader (slice 16). These
+tasks are not in split v1; split v2 (slice 31) takes them in.
 
 ## Checkers that grade an answer
 

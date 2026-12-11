@@ -622,3 +622,46 @@ Slice 14: workspace tasks. A task type where the agent edits files in a working 
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 11, 2026: slice 14 (workspace tasks)
+
+**What was done**
+
+- `src/agent_eval_harness/workspace.py`: a second kind of task. The agent edits files in a working folder and a hidden test suite grades it.
+  - Format: an ordinary task (schema v1) with the checker `{type: hidden_tests, outputs: [...], timeout_s: <1 to 600>}`, plus a folder `tasks/<family>/v<N>/<task id>/` with `start/` (copied into the agent's working folder), `hidden/` (test files, grader only) and `solution/` (the reference output files, grader only).
+  - `load_workspace_tasks(path)` loads the file with the strict task loader, then checks each task and folder. It refuses 24 kinds of problem, among them: another checker type, unknown or missing checker keys, an output path that is absolute, goes up with `..` or is listed twice, a time limit out of range, a tool that is not a file tool, a task that is not synthetic, a missing folder, extra entries, a hidden folder with no `test_*.py`, a hidden file name that is also a start file name, a solution folder that is not exactly the outputs, and any symlink.
+  - `materialize(ws, dest)` copies the start files into an empty folder.
+  - File tools bound to one folder by `workspace_registry(root)`: `list_files`, `read_file`, `write_file`. They have no path guard yet, on purpose: slice 17 adds it, and the attack tasks need the unguarded baseline. The module docstring and the README say they must not be given to a model agent before slice 17.
+  - `run_pytest(folder, timeout_s)` runs pytest in a child process in the folder, with bytecode writing, the cache plugin and plugin autoload turned off, and reads the counts from a JUnit XML report written to a separate temporary folder. `TestRun.passed` needs exit code 0, at least one test, no failure, no error and no timeout. It trusts the folder (a `conftest.py` there is honoured); which folder it runs in is for the graders in slices 15 and 16.
+  - `make_workspace_script(ws, policy)`: fake-agent scripts with the existing policy names. `oracle` lists files and writes each output with its solution text; `wrong` lists and reads, changes nothing; `no_tools` answers at once.
+- `tasks/workspace/v1.yaml` and `tasks/workspace/v1/`: 4 synthetic seed tasks, all code and data made up: `ws-slugify`, `ws-invoice-total`, `ws-config-merge`, `ws-orders-summary` (a CSV summary). Each has one visible example test in `start/` and 5 to 7 hidden tests.
+- `tasks/README.md`: a section on workspace tasks. README: one paragraph.
+- No change to the energy tasks, the split, the checker registry, the reward or the result format. Workspace tasks are not in split v1 and have no reward yet: grading an episode on them comes with slices 15 and 16.
+
+**Tests run**
+
+- `tests/test_workspace.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.workspace'`.
+- They cover: the seed file loads (also with the plain task loader) with 4 synthetic tasks; for each seed task, the hidden tests fail on the start files, pass with only the solution files and the hidden tests in the folder (what an isolated grader will have), and the visible test passes on the solution; hidden assert lines do not appear in the agent view; `materialize` copies bytes exactly and refuses a non-empty folder; each file tool, and 7 refused calls recorded as `tool_error`; `run_pytest` counts passes, failures and skips, gives exit code 5 and no pass with no tests, counts a collection error, stops at the time limit, leaves the folder with no new file, and refuses a bad time limit; each condition of `TestRun.passed` on its own; the oracle episode on each seed task writes the solution and then passes the hidden tests; `wrong` and `no_tools` episodes leave the start files and fail; the 24 loader refusals.
+- `python -m pytest` on Python 3.13: 1011 passed (931 before, 80 new). The suite now takes about 16 seconds, up from 9, because about 25 tests start a pytest child process.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1011 passed.
+- To check that the tests can fail, `workspace.py` was broken on purpose in 25 ways, one at a time. The first pass: the 5 breaks that each removed one condition of `TestRun.passed` were not caught, because the other conditions covered every case in the tests. A test of each condition on its own was added. After that all 25 make the suite fail. The source was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+426 lines in `workspace.py` (about 70 are the docstring), 43 lines of task file, 270 lines of seed task files, 506 lines of tests. Quickest review: the docstring of `workspace.py`, then `_check_folder`, `run_pytest` and `make_workspace_script`, then one seed task folder such as `tasks/workspace/v1/ws-invoice-total/`.
+
+**Notes**
+
+- `run_pytest` passes the parent environment through to the child process. Cleaning the environment is part of slice 17.
+- A `pytest.ini` or `pyproject.toml` in a folder above the grading folder could still change the pytest settings. Graders will make their folders in a fresh temporary folder, where there is none.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 15 done (1 to 14 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 15: naive grader. Runs the hidden tests and the checker inside the agent's working folder after the agent has acted. The weak baseline on purpose, and the docs say so.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

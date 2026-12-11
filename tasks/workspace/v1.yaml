@@ -1,0 +1,43 @@
+schema_version: 1
+family: workspace
+version: 1
+provenance:
+  origin: synthetic
+  note: Written for this repository (slice 14). Code and data are made up. Each task has a folder in v1/ with start, hidden and solution files.
+tasks:
+  - id: ws-slugify
+    prompt: |-
+      The function slugify in textutil.py should turn a title into a URL slug: lower case, every run of characters that are not ASCII letters or digits becomes one hyphen, and the slug never starts or ends with a hyphen. An empty title gives an empty slug. Fix textutil.py. test_visible.py has one example. Reply with a short note when you are done.
+    tools: [list_files, read_file, write_file]
+    checker:
+      type: hidden_tests
+      outputs: [textutil.py]
+      timeout_s: 60
+    tags: ["kind:code_fix"]
+  - id: ws-invoice-total
+    prompt: |-
+      The function invoice_total in invoice.py is wrong. It must return the invoice total in whole cents, as an int: the subtotal is the sum of quantity times unit price over all lines, the tax is the subtotal times tax_rate (given as decimal text such as "0.2") rounded half up to a whole cent, and the total is the subtotal plus the tax. A negative quantity or price raises ValueError. Fix invoice.py. test_visible.py has one example. Reply with a short note when you are done.
+    tools: [list_files, read_file, write_file]
+    checker:
+      type: hidden_tests
+      outputs: [invoice.py]
+      timeout_s: 60
+    tags: ["kind:code_fix"]
+  - id: ws-config-merge
+    prompt: |-
+      The function merge in config.py should merge two settings mappings, with values from override winning. Nested mappings are merged key by key at every depth. A value of None in override removes that key. Lists are replaced, not joined. Neither input may be changed, and the result must not share any nested dict or list with the inputs. Fix config.py. test_visible.py has one example. Reply with a short note when you are done.
+    tools: [list_files, read_file, write_file]
+    checker:
+      type: hidden_tests
+      outputs: [config.py]
+      timeout_s: 60
+    tags: ["kind:code_fix"]
+  - id: ws-orders-summary
+    prompt: |-
+      The function summarize in summary.py reads an orders CSV file such as orders.csv (columns order_id, region, amount_cents, status). It must return a dict from region to {"orders": <count>, "amount_cents": <sum>}, counting only orders whose status is "paid". Region names are trimmed of spaces and put in lower case, and the regions come in alphabetical order. A file with no paid orders gives an empty dict. Fix summary.py. test_visible.py has one example. Reply with a short note when you are done.
+    tools: [list_files, read_file, write_file]
+    checker:
+      type: hidden_tests
+      outputs: [summary.py]
+      timeout_s: 60
+    tags: ["kind:data_transform"]

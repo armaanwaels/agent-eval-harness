@@ -50,6 +50,8 @@ The fixed split is in `splits/v1.json` (see `splits/README.md`): 20 train and 12
 
 The command line is in `cli.py`. `run` runs an agent on every task of one split side that the committed data can serve offline and writes a transcript file; tasks it cannot run are named on the screen. `score` grades a transcript file and writes a result file (format in `results.py`): one row per task of the side, with the reward, its components, the end reason, turns, tool calls and wall time, tasks with no transcript marked `not_run`, and a summary computed only from the rows. Reading a result file fails if the summary does not match the rows. Both commands refuse to overwrite a file. A result from the scripted fake agent is marked `scripted` and is a check of the harness, not a measurement.
 
+Workspace tasks (`workspace.py`, `tasks/workspace/v1.yaml`) are a second kind of task: the agent lists, reads and writes files in a working folder, and a hidden test suite that the agent never sees decides the grade. There are 4 synthetic seed tasks (small code fixes and a CSV summary), each with start files, hidden tests and a reference solution. `run_pytest` runs a test suite in a child process with a time limit and reads the counts from a JUnit report kept outside the folder. These tasks are what the grader-attack audit will attack. The file tools have no path guard yet; slice 17 adds it, so they must not be given to a model agent before then.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.

@@ -1,0 +1,7 @@
+order_id,region,amount_cents,status
+1001,North,2500,paid
+1002,south,1200,paid
+1003,North,999,refunded
+1004, East ,4000,paid
+1005,north,1500,paid
+1006,South,300,pending
