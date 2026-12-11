@@ -648,7 +648,7 @@ Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snap
 
 **Size of this slice**
 
-426 lines in `workspace.py` (about 70 are the docstring), 43 lines of task file, 270 lines of seed task files, 506 lines of tests. Quickest review: the docstring of `workspace.py`, then `_check_folder`, `run_pytest` and `make_workspace_script`, then one seed task folder such as `tasks/workspace/v1/ws-invoice-total/`.
+426 lines in `workspace.py` (about 70 are the docstring), 43 lines of task file, 270 lines of seed task files, 488 lines of tests. Quickest review: the docstring of `workspace.py`, then `_check_folder`, `run_pytest` and `make_workspace_script`, then one seed task folder such as `tasks/workspace/v1/ws-invoice-total/`.
 
 **Notes**
 
