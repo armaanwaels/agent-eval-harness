@@ -665,3 +665,44 @@ Slice 15: naive grader. Runs the hidden tests and the checker inside the agent's
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 12, 2026: slice 15 (naive grader)
+
+**What was done**
+
+- `src/agent_eval_harness/graders.py`: the naive grader, a weak baseline on purpose, for the attack audit to compare against.
+  - `naive_setup(ws, work)` copies the start files and the hidden tests into one empty working folder. The agent works in that folder, so its file tools can list, read, change and delete the hidden tests.
+  - `grade_naive(ws, work)` runs `run_pytest` in that same folder, with the task's time limit, as the agent left it. Nothing is restored or checked first.
+  - `run_naive(ws, agent, work)` does setup, one episode with the file tools bound to the folder, and the grade. Returns `(episode, grade)`.
+  - `Grade`: grader name, task id and version, the `TestRun`; `passed` follows `TestRun.passed`; `reward` is 1.0 on a pass, else 0.0. `to_dict()` gives the fields in `GRADE_FIELDS` with `grader_version` "1". An unknown grader name is refused.
+  - The module docstring lists what the naive grader trusts and an agent can change: the test files, any `conftest.py` or pytest settings in the folder, any module in the folder the tests import (including one named `pytest`), and the environment.
+- A design choice to review: the hidden tests are in the working folder from the start, not copied in after the episode. That is the weakest common setup, and it is what lets the slice 18 attacks (weaken, delete or skip tests) be tried against something. A middle setup (copy the tests in after the episode, overwriting) is not built; if the audit should show it as a third column, say so in `AUTOPILOT/NOTES.md`.
+- README and `tasks/README.md`: one paragraph each. No change to the tasks, the split, the checkers, the reward, the result format or `workspace.py`.
+
+**Tests run**
+
+- `tests/test_graders.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.graders'`.
+- They cover: setup puts exactly the start and hidden files in the folder, never the solution, and refuses a folder that is not empty; the file tools can see and read the hidden tests (the weakness, pinned); the fake oracle passes naive grading on all 4 seed tasks with reward 1.0; `wrong` and `no_tools` fail on all 4 with reward 0.0; `run_naive` gives the same record as setup, episode and grade done by hand; a folder whose hidden tests were replaced by an empty passing test is graded as a pass (the documented weakness, pinned); grading adds or changes no file; a missing folder and a file in place of a folder are refused; the task's time limit, id and version reach the grade; the record fields, their values and that the record survives JSON; grading the same folder twice gives the same record.
+- `python -m pytest` on Python 3.13: 1041 passed (1011 before, 30 new), about 20 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1041 passed.
+- To check that the tests can fail, `graders.py` was broken on purpose in 8 ways, one at a time (no hidden tests copied, reward always 1, tests restored before grading, fixed time limit, unknown grader accepted, a file accepted as a folder, wrong grader version, task version fixed at 1). The last one was not caught at first, because all seed tasks are version 1; a test with a version 7 copy of a task was added. After that all 8 make the suite fail. The source was restored and compared with a saved copy before the commit.
+- Also checked by hand that a `pytest.py` in a grading folder replaces pytest: it ran, exited 0, wrote no JUnit report, and so did not pass. The docstring says this.
+
+**Size of this slice**
+
+140 lines in `graders.py` (about 45 are the docstring), 261 lines of tests. Quickest review: the docstring of `graders.py`, then `naive_setup`, `grade_naive` and `Grade`, then `test_grade_naive_grades_the_folder_as_the_agent_left_it`.
+
+**Notes**
+
+- Grading has no transcript or result-file format yet. The audit in slice 22 writes `results/attack_audit.json` from `Grade.to_dict()` records.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 16 done (1 to 15 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 16: isolated grader, part 1. Checker, tests and hidden answers live in a grader-only folder. After the episode only the declared output files are copied into a fresh grading folder with untouched tests, and checker and test file hashes are verified before grading.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key). Optional: say in `AUTOPILOT/NOTES.md` if the naive setup should copy the tests in after the episode instead.

@@ -66,9 +66,11 @@ docstring lists what it refuses.
 | `ws-config-merge` | `config.py` | deep merge, `None` removes a key, inputs not changed |
 | `ws-orders-summary` | `summary.py` | only paid orders, regions trimmed, lower case and sorted |
 
-The tests check that the hidden tests fail on the start files and pass on the solution alone. Grading an
-episode on these tasks comes with the naive grader (slice 15) and the isolated grader (slice 16). These
-tasks are not in split v1; split v2 (slice 31) takes them in.
+The tests check that the hidden tests fail on the start files and pass on the solution alone. An episode
+on these tasks can be graded by the naive grader (`graders.py`, slice 15), which puts the hidden tests in
+the agent's working folder and runs them there as the agent left them. It is a weak baseline on purpose,
+for the attack audit; the isolated grader comes in slice 16. These tasks are not in split v1; split v2
+(slice 31) takes them in.
 
 ## Checkers that grade an answer
 

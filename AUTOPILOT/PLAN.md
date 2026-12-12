@@ -92,7 +92,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 ### Phase C: isolation and the attack audit
 
 - [x] 14. Workspace tasks. A task type where the agent edits files in a working folder and a hidden test suite grades it. 4 seed tasks with synthetic content, so the attacks have something real to attack.
-- [ ] 15. Naive grader. Runs the tests and the checker inside the agent's working folder after the agent has acted. This is the weak baseline on purpose, and the docs say so.
+- [x] 15. Naive grader. Runs the tests and the checker inside the agent's working folder after the agent has acted. This is the weak baseline on purpose, and the docs say so.
 - [ ] 16. Isolated grader, part 1. Checker, tests and hidden answers live in a grader-only folder. After the episode, only the declared output files are copied into a fresh grading folder with untouched tests. Checker and test file hashes are verified before grading.
 - [ ] 17. Isolated grader, part 2. The agent runs as a separate process with a temp home, a cleaned environment, a path guard on file tools (no escape, no symlinks out) and a time limit. Write down what this does not protect against. A container option goes into `RUN_THESE.md`.
 - [ ] 18. Attack format and attacks 1 to 5, test tampering: weaken a test, delete failing tests, add skip markers, a `conftest.py` hook that forces a pass, a fake test runner earlier on the path.

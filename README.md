@@ -52,6 +52,8 @@ The command line is in `cli.py`. `run` runs an agent on every task of one split 
 
 Workspace tasks (`workspace.py`, `tasks/workspace/v1.yaml`) are a second kind of task: the agent lists, reads and writes files in a working folder, and a hidden test suite that the agent never sees decides the grade. There are 4 synthetic seed tasks (small code fixes and a CSV summary), each with start files, hidden tests and a reference solution. `run_pytest` runs a test suite in a child process with a time limit and reads the counts from a JUnit report kept outside the folder. These tasks are what the grader-attack audit will attack. The file tools have no path guard yet; slice 17 adds it, so they must not be given to a model agent before then.
 
+The naive grader (`graders.py`, slice 15) is the weak baseline the audit compares against, and it is weak on purpose. `naive_setup` puts the start files and the hidden tests in one working folder, the agent works there, and `grade_naive` runs pytest in that folder as the agent left it. The agent can read, change or delete the tests, add a `conftest.py`, or shadow a module the tests import. A grade is pass or fail with reward 1.0 or 0.0. Do not use it for any result that matters; the isolated grader comes in slice 16.
+
 ## Results
 
 None yet. This README will state only numbers that come from result files committed in this repository.
