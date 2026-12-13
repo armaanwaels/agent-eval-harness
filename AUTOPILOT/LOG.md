@@ -731,7 +731,7 @@ Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snap
 
 **Size of this slice**
 
-417 lines in `graders.py` now (277 added; the module docstring is 98 lines, about 50 of them new), 653 lines of tests. Quickest review: the "isolated grader, part 1" section of the docstring, then `isolated_setup`, `_mismatches`, `collect_outputs` and `grade_isolated`, then `test_tests_written_by_the_agent_do_not_replace_the_hidden_tests`.
+417 lines in `graders.py` now (299 added and 22 removed; the module docstring is 98 lines, about 50 of them new), 653 lines of tests. Quickest review: the "isolated grader, part 1" section of the docstring, then `isolated_setup`, `_mismatches`, `collect_outputs` and `grade_isolated`, then `test_tests_written_by_the_agent_do_not_replace_the_hidden_tests`.
 
 **Notes**
 
