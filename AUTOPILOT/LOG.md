@@ -706,3 +706,45 @@ Slice 16: isolated grader, part 1. Checker, tests and hidden answers live in a g
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key). Optional: say in `AUTOPILOT/NOTES.md` if the naive setup should copy the tests in after the episode instead.
+
+## Dec 13, 2026: slice 16 (isolated grader, part 1)
+
+**What was done**
+
+- `src/agent_eval_harness/graders.py`: part 1 of the isolated grader, next to the naive one.
+  - `isolated_setup(ws, work, vault)` takes a manifest, copies the start files into the working folder `work`, and copies the hidden tests into `vault/hidden/`, a grader-only folder. The hidden tests and the solution are never in `work`. It refuses folders that overlap, a working folder or vault that is not empty, and a task whose output has the name of a hidden file.
+  - `grader_manifest(ws)`: sorted (name, sha256) pairs for `checker` (the checker spec as canonical JSON), `code/graders.py` and `code/workspace.py` (the grading code, listed in `GRADER_CODE`), and `hidden/<file>` for each hidden test. Taken before the episode and kept in memory only, never written to disk.
+  - `grade_isolated(ws, setup)` checks the checker spec, the grader code and the vault against the manifest first. A mismatch (changed, deleted, extra or symlinked file) gives a failing grade that names every mismatch in `tampered`, and no test runs. Otherwise it makes a fresh grading folder with `tempfile.mkdtemp` (refused if it lands inside the working folder or the vault), copies in only the declared outputs, then the vault's tests, runs pytest with the task's time limit, and removes the folder, also when something raises.
+  - `collect_outputs(work, outputs, dest)` gives each output a status: `copied`, `missing`, `refused_symlink` (the file or any folder on its path is a symlink), `refused_not_a_file`, or `refused_too_large` (over 1,000,000 bytes). Only `copied` files reach the grading folder.
+  - `run_isolated(ws, agent, work, vault)`: setup, one episode with the file tools bound to `work`, grade.
+  - Grade record version 2: two new fields, `outputs` (output to status) and `tampered` (manifest names that did not match). Both are null for the naive grader. A tampered grade has empty `outputs` and null `tests`. `Grade` refuses combinations that do not fit (for example a tampered grade with a test run).
+  - The module docstring lists what part 1 does not protect against: the agent still runs in the grader's process with unguarded file tools, so it can read the hidden tests or the solution by path (slice 17); output files are code that runs inside pytest; hard-coded answers are not a grader problem; the environment is passed through; a task folder changed before setup is not caught here (the split's content hashes are the check for that).
+- README and `tasks/README.md`: one paragraph each. No change to the tasks, the split, the checkers, the reward, the result format or `workspace.py`.
+
+**Tests run**
+
+- `tests/test_isolated_grader.py` was written first and failed with `ImportError: cannot import name 'ISOLATED' from 'agent_eval_harness.graders'`.
+- They cover: setup puts only the start files in the working folder and never the solution in either folder; the agent's `list_files` does not show the hidden tests; the vault holds exact copies; the manifest stays in memory; 3 overlapping folder layouts, non-empty folders and an output named like a hidden file are refused; the manifest names, that its hashes are the sha256 of the files, and that it changes with the checker spec; the fake oracle passes isolated grading on all 4 seed tasks and `wrong` and `no_tools` fail on all 4; `run_isolated` equals setup, episode and grade by hand; grading twice gives the same record; a `conftest.py` and test files written by the agent never reach the grading folder (the same test rewrite passes the naive grader and fails here); the grading folder holds exactly the outputs and the hidden tests, is apart from both folders, and is removed afterwards and after an error; a grading folder inside the working folder is refused; grading changes neither folder; the task's id, version and time limit reach the grade; each output status, including a symlink to the solution and an output under a symlinked folder; a changed, deleted, extra or symlinked vault file, a changed checker spec and changed grader code are each caught with no test run; a hidden test changed in the task folder after setup is not used; several mismatches are all named in order; the record fields for both graders and 8 refused field combinations.
+- `python -m pytest` on Python 3.13: 1109 passed (1041 before, 68 new), about 25 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1109 passed.
+- To check that the tests can fail, `graders.py` was broken on purpose in 19 ways, one at a time. The first pass: 17 made the suite fail. The 2 that did not: a hard-coded 60 second time limit (all seed tasks use 60; a test with a 7 second task was added and now catches it), and dropping `not self.tampered` from `Grade.passed` (unreachable, because a tampered grade cannot have a test run; the condition was removed as redundant). The source was restored and compared with a saved copy before the commit.
+
+**Size of this slice**
+
+417 lines in `graders.py` now (277 added; the module docstring is 98 lines, about 50 of them new), 653 lines of tests. Quickest review: the "isolated grader, part 1" section of the docstring, then `isolated_setup`, `_mismatches`, `collect_outputs` and `grade_isolated`, then `test_tests_written_by_the_agent_do_not_replace_the_hidden_tests`.
+
+**Notes**
+
+- The vault and the task folder are still reachable by path from an unguarded file tool, because part 1 runs the agent in the grader's process. Reading them is not caught. Changing the vault, the grader code or the checker spec is.
+- The grader code hashes cover `graders.py` and `workspace.py` on disk. A change there during an episode is caught; code already imported in memory is not re-read.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 37 slices, 17 done (1 to 16 and 6a). With no lost days slice 35 still lands on Jan 2, 2027.
+
+**Next slice**
+
+Slice 17: isolated grader, part 2. The agent runs as a separate process with a temp home, a cleaned environment, a path guard on the file tools (no escape, no symlinks out) and a time limit. Write down what this does not protect against. A container option goes into `RUN_THESE.md`.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).

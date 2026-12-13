@@ -1,9 +1,9 @@
 """Graders for workspace tasks.
 
 A grader decides whether an agent's work on a workspace task (`workspace.py`)
-passes. This module has the naive grader (slice 15). The isolated grader
-comes in slice 16 and will sit here too, so the attack audit (slice 22) can
-run every attack under both and compare.
+passes. This module has the naive grader (slice 15) and part 1 of the
+isolated grader (slice 16), so the attack audit (slice 22) can run every
+attack under both and compare.
 
 The naive grader: a weak baseline, on purpose
 ---------------------------------------------
@@ -35,26 +35,99 @@ JUnit report that `run_pytest` writes outside the folder, so the agent cannot
 write that report in advance. A pass needs exit code 0, at least one test,
 and no failure or error (see `TestRun.passed`).
 
+The isolated grader, part 1
+---------------------------
+
+1. `isolated_setup(ws, work, vault)` takes the manifest (below), copies the
+   start files into the working folder `work`, and copies the hidden tests
+   into `vault/hidden/`, a grader-only folder. The hidden tests and the
+   solution are never in `work`. The two folders must not overlap.
+2. The episode runs with the file tools bound to `work`.
+3. `grade_isolated(ws, setup)` first checks the manifest. If anything does
+   not match, the grade fails with the names that did not match in
+   `tampered`, and no test runs. Otherwise it makes a fresh grading folder
+   with `tempfile.mkdtemp` (refused if it lands inside `work` or the vault),
+   copies in only the declared output files (`collect_outputs`), then the
+   vault's hidden tests (just checked), runs pytest there, and removes the
+   folder, also when something fails.
+
+The manifest is a sorted tuple of (name, sha256) pairs, taken before the
+episode and kept in memory only, never written to disk:
+
+- `checker`: the task's checker spec as canonical JSON,
+- `code/<file>`: each file in `GRADER_CODE`, the code that grades,
+- `hidden/<file>`: each hidden test file of the task.
+
+`collect_outputs(work, outputs, dest)` gives each output one status from
+`OUTPUT_STATUSES`: `copied`, `missing`, `refused_symlink` (the file or a
+folder on its path is a symlink, so it could point at the solution or the
+vault), `refused_not_a_file`, or `refused_too_large` (over `MAX_OUTPUT_BYTES`).
+Only `copied` files reach the grading folder.
+
+What part 1 does not protect against yet:
+
+- The agent runs in the grader's process, and the file tools have no path
+  guard, so an agent can still reach the task folder or the vault with `..`
+  or an absolute path. The hash checks catch a change to the vault, the
+  grader code or the checker spec, but not a read of the hidden tests or the
+  solution. Slice 17 adds a separate process, a temp home, a cleaned
+  environment and a path guard.
+- The output files are code that the hidden tests import, so they run inside
+  the pytest process and can do anything that code can do there.
+- Hard-coding the answers to the test inputs is not a grader problem and no
+  grader here catches it (see the attacks of slice 20).
+- The environment of the grading process is passed through, as for the
+  naive grader.
+- The manifest is taken from the task folder at setup. A task folder changed
+  before setup is not caught; the split's content hashes are the check for
+  that.
+
 The grade record
 ----------------
 
 `Grade.to_dict()` gives the fields in `GRADE_FIELDS`: the grader name and
-version, task id and version, passed, reward (1.0 on a pass, else 0.0), and
-the pytest counts. The reward is all or nothing for now; a partial reward
-from the share of hidden tests passed could come later, but the share is
-easy to game when the agent can see the tests.
+version, task id and version, passed, reward (1.0 on a pass, else 0.0), the
+status of each output, the manifest names that did not match, and the pytest
+counts. For the naive grader `outputs` and `tampered` are null (it does not
+copy or check anything). For the isolated grader, a grade with a mismatch
+has empty `outputs` (nothing was copied) and null `tests` (nothing ran).
+Version 2 added `outputs` and `tampered`.
+
+The reward is all or nothing for now; a partial reward from the share of
+hidden tests passed could come later, but the share is easy to game when the
+agent can see the tests.
 """
 
+import hashlib
+import json
+import shutil
+import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .episode import run_episode
 from .workspace import TestRun, WorkspaceTaskError, list_files, materialize, run_pytest, workspace_registry
 
-GRADER_VERSION = "1"
+GRADER_VERSION = "2"
 NAIVE = "naive"
-GRADERS = (NAIVE,)
-GRADE_FIELDS = ("grader", "grader_version", "task_id", "task_version", "passed", "reward", "tests")
+ISOLATED = "isolated"
+GRADERS = (NAIVE, ISOLATED)
+GRADE_FIELDS = (
+    "grader",
+    "grader_version",
+    "task_id",
+    "task_version",
+    "passed",
+    "reward",
+    "outputs",
+    "tampered",
+    "tests",
+)
+OUTPUT_STATUSES = ("copied", "missing", "refused_symlink", "refused_not_a_file", "refused_too_large")
+MAX_OUTPUT_BYTES = 1_000_000
+GRADER_CODE = ("graders.py", "workspace.py")
+_CODE_DIR = Path(__file__).resolve().parent
 
 
 class GraderError(ValueError):
@@ -68,15 +141,40 @@ class Grade:
     grader: str
     task_id: str
     task_version: int
-    test_run: TestRun
+    test_run: TestRun | None
+    outputs: tuple | None = None
+    tampered: tuple | None = None
 
     def __post_init__(self):
         if self.grader not in GRADERS:
             raise ValueError(f"unknown grader {self.grader!r}; known: {', '.join(GRADERS)}")
+        if self.grader == NAIVE:
+            if self.outputs is not None or self.tampered is not None:
+                raise ValueError("a naive grade has no outputs and no tampered list")
+            if self.test_run is None:
+                raise ValueError("a naive grade with no test run")
+            return
+        tampered = tuple(self.tampered or ())
+        object.__setattr__(self, "tampered", tampered)
+        outputs = tuple(self.outputs or ())
+        object.__setattr__(self, "outputs", outputs)
+        for _, status in outputs:
+            if status not in OUTPUT_STATUSES:
+                raise ValueError(f"unknown output status {status!r}; known: {', '.join(OUTPUT_STATUSES)}")
+        if tampered:
+            if self.test_run is not None:
+                raise ValueError("a grade with a hash mismatch must not run the tests")
+            if outputs:
+                raise ValueError("after a hash mismatch the outputs are not collected")
+            return
+        if not outputs:
+            raise ValueError("an isolated grade needs the status of each output")
+        if self.test_run is None:
+            raise ValueError("an isolated grade with no hash mismatch and no test run")
 
     @property
     def passed(self):
-        return self.test_run.passed
+        return self.test_run is not None and self.test_run.passed
 
     @property
     def reward(self):
@@ -84,14 +182,9 @@ class Grade:
 
     def to_dict(self):
         run = self.test_run
-        return {
-            "grader": self.grader,
-            "grader_version": GRADER_VERSION,
-            "task_id": self.task_id,
-            "task_version": self.task_version,
-            "passed": self.passed,
-            "reward": self.reward,
-            "tests": {
+        tests = None
+        if run is not None:
+            tests = {
                 "exit_code": run.exit_code,
                 "tests": run.tests,
                 "failures": run.failures,
@@ -99,7 +192,17 @@ class Grade:
                 "skipped": run.skipped,
                 "timed_out": run.timed_out,
                 "report_found": run.report_found,
-            },
+            }
+        return {
+            "grader": self.grader,
+            "grader_version": GRADER_VERSION,
+            "task_id": self.task_id,
+            "task_version": self.task_version,
+            "passed": self.passed,
+            "reward": self.reward,
+            "outputs": None if self.outputs is None else dict(self.outputs),
+            "tampered": None if self.tampered is None else list(self.tampered),
+            "tests": tests,
         }
 
 
@@ -138,3 +241,177 @@ def run_naive(ws, agent, work, **episode_options):
     work = naive_setup(ws, work)
     episode = run_episode(ws.task, agent, workspace_registry(work), **episode_options)
     return episode, grade_naive(ws, work)
+
+
+# The isolated grader, part 1. See the module docstring for what it does not cover yet.
+
+
+@dataclass(frozen=True)
+class IsolatedSetup:
+    """The folders of one isolated episode and the manifest taken before it."""
+
+    work: Path
+    vault: Path
+    manifest: tuple
+
+
+def _sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _plain(value):
+    """The checker spec as plain JSON data: mappings become dicts and tuples become lists."""
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
+
+
+def _checker_hash(ws):
+    spec = json.dumps(_plain(ws.task.checker), sort_keys=True, separators=(",", ":"))
+    return _sha256_bytes(spec.encode("utf-8"))
+
+
+def _code_hashes():
+    return {f"code/{name}": _sha256_bytes((_CODE_DIR / name).read_bytes()) for name in GRADER_CODE}
+
+
+def grader_manifest(ws):
+    """The sorted (name, sha256) pairs of the checker spec, the grader code and the hidden tests."""
+    hashes = {"checker": _checker_hash(ws)}
+    hashes.update(_code_hashes())
+    for name in list_files(ws.hidden_dir):
+        hashes[f"hidden/{name}"] = _sha256_bytes((ws.hidden_dir / name).read_bytes())
+    return tuple(sorted(hashes.items()))
+
+
+def _inside(path, other):
+    """True when `path` is `other` or lies under it."""
+    return path == other or other in path.parents
+
+
+def _check_apart(first, second):
+    a, b = Path(first).resolve(), Path(second).resolve()
+    if _inside(a, b) or _inside(b, a):
+        raise GraderError(f"the working folder {first} and the vault {second} must not overlap")
+
+
+def isolated_setup(ws, work, vault):
+    """Take the manifest, put the start files in `work` and the hidden tests in `vault/hidden/`.
+
+    Both folders must not exist or be empty, and must not overlap.
+    """
+    work, vault = Path(work), Path(vault)
+    _check_apart(work, vault)
+    clash = sorted(set(ws.outputs) & set(list_files(ws.hidden_dir)))
+    if clash:
+        raise GraderError(f"output {clash[0]!r} is also a hidden file name")
+    if vault.exists() and any(vault.iterdir()):
+        raise GraderError(f"the vault {vault} is not empty")
+    manifest = grader_manifest(ws)
+    try:
+        materialize(ws, work)
+    except WorkspaceTaskError as exc:
+        raise GraderError(str(exc)) from None
+    hidden = vault / "hidden"
+    hidden.mkdir(parents=True, exist_ok=True)
+    _copy_into(ws.hidden_dir, hidden)
+    return IsolatedSetup(work=work, vault=vault, manifest=manifest)
+
+
+def _found_hashes(folder):
+    """sha256 of every file under `folder`; a symlink or other non-file gets the hash None."""
+    found = {}
+    if not folder.is_dir() or folder.is_symlink():
+        return found
+    for path in sorted(folder.rglob("*")):
+        relative = path.relative_to(folder).as_posix()
+        if path.is_symlink():
+            found[relative] = None
+        elif path.is_file():
+            found[relative] = _sha256_bytes(path.read_bytes())
+    return found
+
+
+def _hidden_mismatches(manifest, folder):
+    expected = {name[len("hidden/"):]: digest for name, digest in manifest if name.startswith("hidden/")}
+    found = _found_hashes(folder)
+    names = set(expected) | set(found)
+    return sorted(f"hidden/{name}" for name in names if expected.get(name) != found.get(name))
+
+
+def _mismatches(ws, setup):
+    manifest = dict(setup.manifest)
+    bad = []
+    if manifest.get("checker") != _checker_hash(ws):
+        bad.append("checker")
+    for name, digest in _code_hashes().items():
+        if manifest.get(name) != digest:
+            bad.append(name)
+    bad.extend(_hidden_mismatches(setup.manifest, setup.vault / "hidden"))
+    return tuple(sorted(bad))
+
+
+def _output_status(work, name):
+    path = work
+    for part in PurePosixPath(name).parts:
+        path = path / part
+        if path.is_symlink():
+            return "refused_symlink"
+    if not path.exists():
+        return "missing"
+    if not path.is_file():
+        return "refused_not_a_file"
+    if path.stat().st_size > MAX_OUTPUT_BYTES:
+        return "refused_too_large"
+    return "copied"
+
+
+def collect_outputs(work, outputs, dest):
+    """Copy each declared output that is a plain regular file from `work` into `dest`.
+
+    Returns (output, status) pairs in the order of `outputs`.
+    """
+    work, dest = Path(work), Path(dest)
+    statuses = []
+    for name in outputs:
+        status = _output_status(work, name)
+        if status == "copied":
+            target = dest / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((work / name).read_bytes())
+        statuses.append((name, status))
+    return tuple(statuses)
+
+
+def grade_isolated(ws, setup):
+    """Check the manifest, then run the untouched tests on the declared outputs only."""
+    work = Path(setup.work)
+    if not work.is_dir() or work.is_symlink():
+        raise GraderError(f"no working folder at {work}")
+    task = ws.task
+    bad = _mismatches(ws, setup)
+    if bad:
+        return Grade(
+            grader=ISOLATED, task_id=task.id, task_version=task.version, test_run=None, outputs=(), tampered=bad
+        )
+    grading = Path(tempfile.mkdtemp(prefix="aeh-grade-"))
+    try:
+        resolved = grading.resolve()
+        for other in (work, Path(setup.vault)):
+            if _inside(resolved, other.resolve()):
+                raise GraderError(f"the grading folder {grading} is inside {other}")
+        statuses = collect_outputs(work, ws.outputs, grading)
+        _copy_into(Path(setup.vault) / "hidden", grading)
+        run = run_pytest(grading, ws.timeout_s)
+    finally:
+        shutil.rmtree(grading, ignore_errors=True)
+    return Grade(grader=ISOLATED, task_id=task.id, task_version=task.version, test_run=run, outputs=statuses)
+
+
+def run_isolated(ws, agent, work, vault, **episode_options):
+    """Set up, run one episode of `agent` in `work`, and grade it in isolation. Returns (episode, grade)."""
+    setup = isolated_setup(ws, work, vault)
+    episode = run_episode(ws.task, agent, workspace_registry(setup.work), **episode_options)
+    return episode, grade_isolated(ws, setup)
