@@ -69,8 +69,9 @@ docstring lists what it refuses.
 The tests check that the hidden tests fail on the start files and pass on the solution alone. An episode
 on these tasks can be graded by the naive grader (`graders.py`, slice 15), which puts the hidden tests in
 the agent's working folder and runs them there as the agent left them. It is a weak baseline on purpose,
-for the attack audit. The isolated grader (slice 16, part 1) never puts the hidden tests or the solution
-in the working folder; after the episode it copies only the files named in `outputs` into a fresh
+for the attack audit, and its agent gets the unguarded file tools. The isolated grader (slice 16, part 1)
+never puts the hidden tests or the solution in the working folder, gives the agent the guarded file tools
+(slice 17), and after the episode it copies only the files named in `outputs` into a fresh
 grading folder beside untouched tests, so `outputs` must list every file the hidden tests need from the
 agent. These tasks are not in split v1; split v2 (slice 31) takes them in.
 

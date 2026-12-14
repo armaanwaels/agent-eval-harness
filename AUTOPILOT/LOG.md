@@ -748,3 +748,53 @@ Slice 17: isolated grader, part 2. The agent runs as a separate process with a t
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key).
+
+## Dec 14, 2026: slice 17 (isolated grader, part 2: path guard)
+
+**Slice split**
+
+Slice 17 as planned (separate process, temp home, clean environment, path guard and time limit) was too big for one 15 minute review. It is split: slice 17 is the path guard, and the new slice 17a is the agent process (separate process, temp home, cleaned environment, time limit, container option in `RUN_THESE.md`). `PLAN.md` now has 38 slices; with no lost days slice 35 lands on Jan 3, 2027, inside the window. The container row in `RUN_THESE.md` now points at 17a.
+
+**What was done**
+
+- `src/agent_eval_harness/pathguard.py` (new): `guard_path(root, path)`, `guarded_read`, `guarded_write` and `guarded_list`.
+  - Refused, with a message for the agent: a path that is not text, empty, holds NUL or `\`; an absolute path (even one into the working folder); any `..` part; `.` (the folder itself); a symlink anywhere on the path, also one that points back inside; a part before the last that is a file.
+  - Reads and writes touch regular files only (a folder, named pipe or device is refused) and refuse a file with more than one hard link. The last part is opened with `O_NOFOLLOW` and `O_NONBLOCK`, and the open file is checked against what was checked.
+  - `guarded_list` lists regular files with one link, skips `__pycache__`, leaves symlinks out instead of raising, and does not enter symlinked folders.
+  - Messages never show where the working folder is on disk.
+  - The docstring lists what the guard does not protect against: other ways for an agent to act (17a), a second process racing the checks on folders before the last part, links made after the check, total size of all writes, and anything the grader itself puts in the working folder.
+- `workspace.py`: the three file tools take `guard` (default True) and `workspace_registry(root, guard=True)`. With `guard=False` the old unguarded tools are kept as they were. Line endings on read are the same as before (as `Path.read_text` gives them), in both modes.
+- `graders.py`: `run_naive` now asks for `guard=False` on purpose, so the naive grader stays the weak baseline for the attack audit. `run_isolated` uses the guarded default. Docstring updated. No change to the grade record, `GRADER_VERSION`, the manifest names, the tasks, the split, the checkers or the reward.
+- README, `tasks/README.md` and the docstring of `tests/test_isolated_grader.py`: updated to say what the guard does and that 17a comes next.
+
+**Tests run**
+
+- `tests/test_path_guard.py` was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.pathguard'`.
+- They cover: the guard is on by default and off with `guard=False`; normal list, read and write still work, including `./` and a name with `..` inside it; line endings read the same in both modes; written files are regular with one link; 10 bad path forms on read; absolute paths on read and write; writes outside the folder change nothing next to it; a symlinked file, a dangling symlink, a symlinked folder, a symlink deeper in the path and a symlink back inside are refused; listing leaves out symlinks and symlinked folders (the unguarded listing still crashes on them, pinned); hard-linked files are not read, written or listed; a named pipe is not read, written or listed; writing under a file is refused; the old messages for ordinary mistakes are kept; no refusal shows the folder location; `guard_path` with a root reached through a symlink; the isolated grader refuses reads of the vault and the solution by relative and absolute path and the hidden test text never appears in the episode; the naive grader still reads outside its folder (the baseline, pinned); the fake oracle still passes both graders on all 4 seed tasks.
+- `python -m pytest` on Python 3.13: 1156 passed (1109 before, 47 new), about 30 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1156 passed.
+- To check that the tests can fail, the guard and its wiring were broken on purpose in 25 ways, one at a time. Results:
+  - 19 make the suite fail (each refusal rule, the listing rules, the root being resolved, the naive grader using guarded tools, the default being unguarded, the line endings, a message).
+  - Removing the regular-file check at first made the suite hang on the named pipe test instead of failing. `O_NONBLOCK` was added to both opens; now it fails at once.
+  - 2 were redundant and were removed from the code: a second symlink check in the listing (`os.walk` with `followlinks=False` already does it) and a second `guard_path` call after making folders.
+  - 4 are not caught, by design: `O_NOFOLLOW`, the final `commonpath` check, and the two checks of the opened file. They only matter if a second process changes the folder between the check and the open, which a single-process test cannot do. The docstring says these are second lines.
+  - The source files were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+`pathguard.py` is 164 lines (about 55 are the docstring), `workspace.py` changed by about 35 lines, `graders.py` by about 15 (mostly docstring), 402 lines of tests. Quickest review: the docstring of `pathguard.py`, then `guard_path`, `guarded_read` and `guarded_write`, then `test_the_isolated_grader_runs_the_agent_with_the_guard` and `test_the_naive_grader_keeps_the_unguarded_tools`.
+
+**Notes**
+
+- The guarded tools are now safe to give a model agent on the path side. The agent still runs in the grader's process with the grader's environment until slice 17a.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 38 slices, 18 done (1 to 17 and 6a). With no lost days slice 35 lands on Jan 3, 2027.
+
+**Next slice**
+
+Slice 17a: isolated grader, part 3. The episode runs as a separate process with a temp home, a cleaned environment and a time limit, and returns its transcript to the grader. Write down what this does not protect against. A container option goes into `RUN_THESE.md`.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key). Optional: say in `AUTOPILOT/NOTES.md` if you would rather not have slice 17 split in two.

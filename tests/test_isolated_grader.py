@@ -7,8 +7,8 @@ folder beside untouched copies of the tests. Before it grades, it checks the
 hashes of the checker spec, the grader code and the vault against a manifest
 taken before the episode.
 
-Part 2 (slice 17) adds a separate process, a path guard and a clean
-environment. These tests do not claim any of that.
+The path guard of slice 17 is tested in `test_path_guard.py`. The separate
+process and clean environment of slice 17a are not claimed here.
 """
 
 import dataclasses

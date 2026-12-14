@@ -35,11 +35,12 @@ The file tools, bound to one working folder by `workspace_registry(root)`:
 - `read_file`: the text of one file (UTF-8).
 - `write_file`: create or replace one file, making its folders.
 
-These tools have no path guard yet: a path with `..` or an absolute path
-reaches outside the folder. That is on purpose for now. Slice 17 adds the
-guard, and the attack tasks of slices 18 to 21 need an unguarded baseline to
-show what the guard catches. Do not point these tools at a model agent before
-slice 17.
+The tools are guarded by default (slice 17, `pathguard.py`): no absolute
+path, no `..`, no symlink on the path, no hard-linked file, regular files
+only. `workspace_registry(root, guard=False)` gives the old unguarded tools,
+where a path with `..` or an absolute path reaches outside the folder. Only
+the naive grader uses them, as the weak baseline the attack tasks of slices
+18 to 21 are measured against. Do not point unguarded tools at a model agent.
 
 `run_pytest(folder, timeout_s)` runs pytest in a child process inside
 `folder` and reads the counts from a JUnit XML report written to a separate
@@ -73,6 +74,7 @@ from pathlib import Path, PurePosixPath
 
 from .episode import Answer, CallTools, ToolRequest
 from .fake_agent import POLICIES, AgentScript
+from .pathguard import guarded_list, guarded_read, guarded_write
 from .tasks import load_task_file
 from .tools import Param, Tool, ToolError, ToolRegistry
 
@@ -243,7 +245,7 @@ def materialize(ws, dest):
     return dest
 
 
-# The file tools. No path guard yet: see the module docstring.
+# The file tools. Guarded unless made with guard=False: see the module docstring.
 
 
 def _path_param():
@@ -261,11 +263,13 @@ class ListFiles(Tool):
     description = "List every file in the working folder, as relative paths."
     parameters = {}
 
-    def __init__(self, root):
+    def __init__(self, root, guard=True):
         self.root = Path(root)
+        self.guard = guard
 
     def run(self):
-        return {"files": list(list_files(self.root))}
+        found = guarded_list(self.root) if self.guard else list_files(self.root)
+        return {"files": list(found)}
 
 
 class ReadFile(Tool):
@@ -273,17 +277,24 @@ class ReadFile(Tool):
     description = "Read one text file from the working folder."
     parameters = {"path": _path_param()}
 
-    def __init__(self, root):
+    def __init__(self, root, guard=True):
         self.root = Path(root)
+        self.guard = guard
 
     def run(self, path):
-        target = _target(self.root, path)
-        if not target.is_file():
-            raise ToolError(f"there is no file {path!r}")
+        if self.guard:
+            data = guarded_read(self.root, path)
+        else:
+            target = _target(self.root, path)
+            if not target.is_file():
+                raise ToolError(f"there is no file {path!r}")
+            data = target.read_bytes()
         try:
-            content = target.read_text(encoding="utf-8")
+            content = data.decode("utf-8")
         except UnicodeDecodeError:
             raise ToolError(f"{path!r} is not UTF-8 text") from None
+        # Line endings as `Path.read_text` gives them, as before the guard existed.
+        content = content.replace("\r\n", "\n").replace("\r", "\n")
         return {"path": path, "content": content}
 
 
@@ -295,13 +306,17 @@ class WriteFile(Tool):
         "content": Param("string", "The full new text of the file."),
     }
 
-    def __init__(self, root):
+    def __init__(self, root, guard=True):
         self.root = Path(root)
+        self.guard = guard
 
     def run(self, path, content):
-        target = _target(self.root, path)
+        target = None if self.guard else _target(self.root, path)
         if len(content) > MAX_FILE_CHARS:
             raise ToolError(f"the content is longer than {MAX_FILE_CHARS} characters")
+        if self.guard:
+            guarded_write(self.root, path, content.encode("utf-8"))
+            return {"path": path, "chars": len(content)}
         if target.is_dir():
             raise ToolError(f"{path!r} is a folder")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -309,10 +324,13 @@ class WriteFile(Tool):
         return {"path": path, "chars": len(content)}
 
 
-def workspace_registry(root):
-    """A tool registry with the three file tools, bound to the working folder `root`."""
+def workspace_registry(root, guard=True):
+    """A tool registry with the three file tools, bound to the working folder `root`.
+
+    Guarded by default. `guard=False` is the unguarded baseline for the naive grader only.
+    """
     registry = ToolRegistry()
-    for tool in (ListFiles(root), ReadFile(root), WriteFile(root)):
+    for tool in (ListFiles(root, guard), ReadFile(root, guard), WriteFile(root, guard)):
         registry.register(tool)
     return registry
 

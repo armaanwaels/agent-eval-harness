@@ -1,8 +1,8 @@
 """Graders for workspace tasks.
 
 A grader decides whether an agent's work on a workspace task (`workspace.py`)
-passes. This module has the naive grader (slice 15) and part 1 of the
-isolated grader (slice 16), so the attack audit (slice 22) can run every
+passes. This module has the naive grader (slice 15) and the isolated
+grader (slice 16, with the path guard of slice 17), so the attack audit (slice 22) can run every
 attack under both and compare.
 
 The naive grader: a weak baseline, on purpose
@@ -14,7 +14,9 @@ attacked. It is not safe for any result that matters.
 1. `naive_setup(ws, work)` copies the start files and the hidden tests into
    one working folder. The agent works in that folder, so its file tools can
    list, read, change and delete the hidden tests.
-2. The episode runs with the file tools bound to that folder.
+2. The episode runs with the unguarded file tools
+   (`workspace_registry(work, guard=False)`) bound to that folder, so a path
+   with `..` or an absolute path also reaches outside it.
 3. `grade_naive(ws, work)` runs pytest in that same folder, as the agent left
    it. Nothing is restored or checked first. The grade is pass or fail.
 
@@ -42,7 +44,9 @@ The isolated grader, part 1
    start files into the working folder `work`, and copies the hidden tests
    into `vault/hidden/`, a grader-only folder. The hidden tests and the
    solution are never in `work`. The two folders must not overlap.
-2. The episode runs with the file tools bound to `work`.
+2. The episode runs with the guarded file tools (`pathguard.py`, slice 17)
+   bound to `work`: no absolute path, no `..`, no symlink on the path, no
+   hard-linked file, regular files only.
 3. `grade_isolated(ws, setup)` first checks the manifest. If anything does
    not match, the grade fails with the names that did not match in
    `tampered`, and no test runs. Otherwise it makes a fresh grading folder
@@ -66,12 +70,12 @@ Only `copied` files reach the grading folder.
 
 What part 1 does not protect against yet:
 
-- The agent runs in the grader's process, and the file tools have no path
-  guard, so an agent can still reach the task folder or the vault with `..`
-  or an absolute path. The hash checks catch a change to the vault, the
-  grader code or the checker spec, but not a read of the hidden tests or the
-  solution. Slice 17 adds a separate process, a temp home, a cleaned
-  environment and a path guard.
+- The agent runs in the grader's process. The path guard (slice 17) keeps
+  the three file tools inside `work`, so a read of the vault or the solution
+  through them is refused, but an agent with any other way to act is not
+  limited by it. `pathguard.py` lists what the guard does not cover. Slice
+  17a adds a separate process, a temp home, a cleaned environment and a time
+  limit for the agent.
 - The output files are code that the hidden tests import, so they run inside
   the pytest process and can do anything that code can do there.
 - Hard-coding the answers to the test inputs is not a grader problem and no
@@ -239,7 +243,7 @@ def grade_naive(ws, work):
 def run_naive(ws, agent, work, **episode_options):
     """Set up `work`, run one episode of `agent` in it, and grade it naively. Returns (episode, grade)."""
     work = naive_setup(ws, work)
-    episode = run_episode(ws.task, agent, workspace_registry(work), **episode_options)
+    episode = run_episode(ws.task, agent, workspace_registry(work, guard=False), **episode_options)
     return episode, grade_naive(ws, work)
 
 

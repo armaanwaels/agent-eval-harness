@@ -62,7 +62,7 @@ Each entry below is a placeholder. It becomes a real entry, with commands and ex
 
 | Step | Needs | Added by slice | Output files it will produce |
 |---|---|---|---|
-| Run the agent in a container instead of a plain process (optional) | Docker | 17 | none; it is a stronger way to run the same audit |
+| Run the agent in a container instead of a plain process (optional) | Docker | 17a | none; it is a stronger way to run the same audit |
 | Label the same sample by hand | about an hour of your time | 25 | `labels/human_v1.csv` |
 | Fill in the price file | a dated price page for each backend | 27 | `config/prices.yaml` |
 | Enable the CI workflow if a run could not push it | GitHub web or your laptop | 32 | `.github/workflows/ci.yml` |

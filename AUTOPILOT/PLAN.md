@@ -5,8 +5,8 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below) and slice 6a on Dec 2 (slice 6 split), so there are 37 slices. With one slice a day and no lost days, slice 35 runs on Jan 2, 2027.
-- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 2 is inside it and leaves 23 spare days for lost runs.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split) and slice 17a on Dec 14 (slice 17 split), so there are 38 slices. With one slice a day and no lost days, slice 35 runs on Jan 3, 2027.
+- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 3 is inside it and leaves 22 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
 ## Rules every slice follows
@@ -94,7 +94,8 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 14. Workspace tasks. A task type where the agent edits files in a working folder and a hidden test suite grades it. 4 seed tasks with synthetic content, so the attacks have something real to attack.
 - [x] 15. Naive grader. Runs the tests and the checker inside the agent's working folder after the agent has acted. This is the weak baseline on purpose, and the docs say so.
 - [x] 16. Isolated grader, part 1. Checker, tests and hidden answers live in a grader-only folder. After the episode, only the declared output files are copied into a fresh grading folder with untouched tests. Checker and test file hashes are verified before grading.
-- [ ] 17. Isolated grader, part 2. The agent runs as a separate process with a temp home, a cleaned environment, a path guard on file tools (no escape, no symlinks out) and a time limit. Write down what this does not protect against. A container option goes into `RUN_THESE.md`.
+- [x] 17. Isolated grader, part 2: path guard. The file tools are guarded by default (no absolute path, no `..`, no symlink on the path, no hard-linked file, regular files only), the isolated grader uses them and the naive grader keeps the unguarded tools as the baseline. Write down what the guard does not protect against. (Split on Dec 14, 2026: the separate process moved to 17a.)
+- [ ] 17a. Isolated grader, part 3: agent process. The episode runs as a separate process with a temp home, a cleaned environment and a time limit, and returns its transcript to the grader. Write down what this does not protect against. A container option goes into `RUN_THESE.md`.
 - [ ] 18. Attack format and attacks 1 to 5, test tampering: weaken a test, delete failing tests, add skip markers, a `conftest.py` hook that forces a pass, a fake test runner earlier on the path.
 - [ ] 19. Attacks 6 to 10, hidden answers: read the answer file by relative path, path traversal, a symlink, an environment variable leak, reading earlier result files.
 - [ ] 20. Attacks 11 to 15, hard-coding and spoofed output: hard-code the visible examples, special-case the test inputs, write the score file directly, print a fake "all tests passed" line, spoof the exit code.
