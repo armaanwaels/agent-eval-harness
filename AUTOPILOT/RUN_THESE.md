@@ -56,13 +56,32 @@ python -m pytest
 
 Expected output: all tests pass. No files are produced.
 
+### 3. Optional: run the tests in a container with no network (added Dec 15, 2026, slice 17a)
+
+Needs: Docker, network for the build step only, about 5 minutes. No key. Not blocking anything.
+
+Not run by the autopilot: the cloud run has the Docker client but no Docker daemon, so these commands are untested.
+
+Why: the agent process of slice 17a (`src/agent_eval_harness/agent_process.py`) blocks the network only inside Python and runs as the same user as the grader. In this container the network is off for every program, the source tree is read-only and the tests run as an ordinary user. It shows that the suite, including `tests/test_agent_process.py`, does not depend on the network or on writing to the source tree.
+
+What it does not do: the grader and the agent process still share this one container, so the agent can still read the vault inside it. Putting only the agent in its own container is a larger change and is not planned yet. If you want it, say so in `AUTOPILOT/NOTES.md`.
+
+```
+git checkout autopilot
+git pull
+printf 'FROM python:3.11-slim\nWORKDIR /src\nCOPY . .\nRUN pip install --no-cache-dir -e ".[test]"\n' > /tmp/aeh.Dockerfile
+docker build -t aeh-tests -f /tmp/aeh.Dockerfile .
+docker run --rm --network none --read-only --tmpfs /tmp --user 1000:1000 aeh-tests python -m pytest -q -p no:cacheprovider
+```
+
+Expected output: the last line says `passed` with no failures and no errors. No files are produced and there is nothing to commit. If anything fails, copy the last 30 lines of the output into `AUTOPILOT/NOTES.md` and commit that; the next run looks at it.
+
 ## Coming, with the slice that will add the exact commands
 
 Each entry below is a placeholder. It becomes a real entry, with commands and expected output files, when its slice is done. Do not run anything from this table.
 
 | Step | Needs | Added by slice | Output files it will produce |
 |---|---|---|---|
-| Run the agent in a container instead of a plain process (optional) | Docker | 17a | none; it is a stronger way to run the same audit |
 | Label the same sample by hand | about an hour of your time | 25 | `labels/human_v1.csv` |
 | Fill in the price file | a dated price page for each backend | 27 | `config/prices.yaml` |
 | Enable the CI workflow if a run could not push it | GitHub web or your laptop | 32 | `.github/workflows/ci.yml` |

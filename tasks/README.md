@@ -71,7 +71,8 @@ on these tasks can be graded by the naive grader (`graders.py`, slice 15), which
 the agent's working folder and runs them there as the agent left them. It is a weak baseline on purpose,
 for the attack audit, and its agent gets the unguarded file tools. The isolated grader (slice 16, part 1)
 never puts the hidden tests or the solution in the working folder, gives the agent the guarded file tools
-(slice 17), and after the episode it copies only the files named in `outputs` into a fresh
+(slice 17), can run the agent in a separate process with a temp home and a cleaned environment
+(slice 17a), and after the episode it copies only the files named in `outputs` into a fresh
 grading folder beside untouched tests, so `outputs` must list every file the hidden tests need from the
 agent. These tasks are not in split v1; split v2 (slice 31) takes them in.
 

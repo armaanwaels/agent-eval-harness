@@ -39,8 +39,9 @@ What the guard does not protect against:
 
 - It guards these three tools only. An agent with any other way to act (a
   shell tool, code that runs in the grader's process) is not limited by it.
-  The separate process, temp home, clean environment and time limit come in
-  slice 17a.
+  The separate agent process of slice 17a (`agent_process.py`) gives the
+  agent its own process, home and environment, but code in it can still use
+  plain Python file calls, which this guard does not see.
 - Checks and opens are separate steps. A second process that swaps a folder
   for a symlink between the check and the open of a folder on the path is
   not caught; `O_NOFOLLOW` covers only the last part. The agent's own tools

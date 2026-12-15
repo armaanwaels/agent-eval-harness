@@ -2,7 +2,8 @@
 
 A grader decides whether an agent's work on a workspace task (`workspace.py`)
 passes. This module has the naive grader (slice 15) and the isolated
-grader (slice 16, with the path guard of slice 17), so the attack audit (slice 22) can run every
+grader (slice 16, with the path guard of slice 17 and the agent process of
+slice 17a), so the attack audit (slice 22) can run every
 attack under both and compare.
 
 The naive grader: a weak baseline, on purpose
@@ -68,14 +69,25 @@ folder on its path is a symlink, so it could point at the solution or the
 vault), `refused_not_a_file`, or `refused_too_large` (over `MAX_OUTPUT_BYTES`).
 Only `copied` files reach the grading folder.
 
-What part 1 does not protect against yet:
+`run_isolated_process(ws, spec, work, vault)` (slice 17a) does the same with
+the episode in a separate agent process (`agent_process.py`): a child Python
+process in `work` with a fresh temp home, a cleaned environment, Python-level
+network blocking and a wall-time limit. The agent is named by an `AgentSpec`.
+The grade is the same `grade_isolated` and never reads the transcript record
+the child sends back. `run_isolated` keeps the episode in the grader's
+process, for fast tests with the fake agent.
 
-- The agent runs in the grader's process. The path guard (slice 17) keeps
-  the three file tools inside `work`, so a read of the vault or the solution
-  through them is refused, but an agent with any other way to act is not
-  limited by it. `pathguard.py` lists what the guard does not cover. Slice
-  17a adds a separate process, a temp home, a cleaned environment and a time
-  limit for the agent.
+What the isolated grader does not protect against:
+
+- With `run_isolated` the agent runs in the grader's process. The path guard
+  (slice 17) keeps the three file tools inside `work`, so a read of the vault
+  or the solution through them is refused, but an agent with any other way
+  to act is not limited by it. `pathguard.py` lists what the guard does not
+  cover.
+- With `run_isolated_process` the agent has its own process, environment
+  and home, but the same user and file system as the grader: plain Python in
+  the agent can still read the vault or the solution by absolute path. A
+  container closes that. `agent_process.py` lists the rest.
 - The output files are code that the hidden tests import, so they run inside
   the pytest process and can do anything that code can do there.
 - Hard-coding the answers to the test inputs is not a grader problem and no
@@ -110,6 +122,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from .agent_process import DEFAULT_TIME_LIMIT_S, run_agent_process
 from .episode import run_episode
 from .workspace import TestRun, WorkspaceTaskError, list_files, materialize, run_pytest, workspace_registry
 
@@ -419,3 +432,15 @@ def run_isolated(ws, agent, work, vault, **episode_options):
     setup = isolated_setup(ws, work, vault)
     episode = run_episode(ws.task, agent, workspace_registry(setup.work), **episode_options)
     return episode, grade_isolated(ws, setup)
+
+
+def run_isolated_process(ws, spec, work, vault, time_limit_s=DEFAULT_TIME_LIMIT_S, **episode_options):
+    """Like `run_isolated`, with the episode in a separate agent process (slice 17a).
+
+    `spec` is an `AgentSpec`. Returns (ProcessResult, grade). The work is graded
+    whatever the process status: after a time out or a crash, the outputs are
+    graded as the agent left them. The grade never reads the transcript record.
+    """
+    setup = isolated_setup(ws, work, vault)
+    result = run_agent_process(ws.task, spec, setup.work, time_limit_s, **episode_options)
+    return result, grade_isolated(ws, setup)

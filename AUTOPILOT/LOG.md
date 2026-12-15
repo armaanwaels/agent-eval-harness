@@ -798,3 +798,49 @@ Slice 17a: isolated grader, part 3. The episode runs as a separate process with 
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key). Optional: say in `AUTOPILOT/NOTES.md` if you would rather not have slice 17 split in two.
+
+## Dec 15, 2026: slice 17a (isolated grader, part 3: agent process)
+
+**What was done**
+
+- `src/agent_eval_harness/agent_process.py` (new): `run_agent_process(task, spec, work, time_limit_s=120)` runs one episode of a workspace task in a child Python process and returns a `ProcessResult` (status, exit code, wall time, transcript record).
+  - The child is started as `python -I -B -c <boot>`: no `PYTHON*` variables, no user site, the current folder off the import path. Only this package's folder is put on the path.
+  - It runs inside the working folder with the guarded file tools, a fresh temp home (`tempfile.mkdtemp`, with a `tmp` folder in it, removed after every run) and an environment of five names only: `HOME`, `TMPDIR`, `PATH` (`/usr/bin:/bin`), `LANG`, `LC_ALL`. Nothing from the grader's environment passes through, so no key or token reaches the agent.
+  - The agent is built and the episode runs inside `block_network()`. The child starts a new session; the whole process group is killed at the end and when the wall-time limit passes (above 0, at most 600 seconds).
+  - What the agent prints goes to stderr, which is dropped. The record goes back on a copy of the original stdout. `parse_record` accepts exactly one valid transcript record for this task and at most 20,000,000 bytes.
+  - Statuses: `finished`, `timed_out`, `crashed` (non-zero exit), `bad_output` (exit 0, no valid record).
+  - The child reads a request on stdin (`build_request`): the task as `Task.agent_view()` gives it, the agent spec and the episode limits. No checker.
+  - The agent is named by an `AgentSpec`: a factory `package.module:function` and plain JSON keyword arguments, chosen by whoever runs the grader. `scripted_spec(script)` wraps a fake-agent script.
+  - The docstring lists what a plain process does not protect against: same user and file system (agent code can read the vault and the solution by absolute path; a test pins this), network blocked only inside Python, the record can be forged by agent code (the grade never reads it), no memory, CPU, disk or process limits, processes that leave the group survive, the record is read in full before its size is checked, and stderr is dropped.
+- `src/agent_eval_harness/probe_agents.py` (new): 7 probe agents that look at the process from the inside (`env`, `network`, `prints`, `raises`, `sleeps`, `crashes`, `quits`). Test doubles only. They live in the package because the child imports only from there.
+- `graders.py`: `run_isolated_process(ws, spec, work, vault, time_limit_s)` does setup, the episode in the agent process, then the same `grade_isolated`. The outputs are graded whatever the process status. `run_isolated` keeps the in-process episode for fast fake-agent tests. Docstring updated. No change to the grade record, `GRADER_VERSION`, `GRADER_CODE`, the manifest, the tasks, the split, the checkers, the reward or the transcript format.
+- README, `tasks/README.md`, the `pathguard.py` docstring and two test docstrings: updated to say what 17a does and does not do.
+- `RUN_THESE.md`: the placeholder row became step 3, an optional run of the whole suite in a container with no network, a read-only source tree and an ordinary user. It says plainly that the commands were not run here (Docker client present, no daemon) and that grader and agent still share that one container.
+
+**Tests run**
+
+- `tests/test_agent_process.py` was written first and failed with `ImportError: cannot import name 'agent_process' from 'agent_eval_harness'`.
+- They cover: the fake oracle writes the outputs from the child; the child's record equals the in-process record apart from wall times; the record reads back with `read_transcripts`; an agent that raises ends in `agent_error` as before; the request holds the agent view and no checker or hidden test text; the environment is exactly the five names even with a fake secret and a fake API key set in the parent; `PATH`; the home is fresh, apart from the working folder, holds only `tmp`, and is removed after a normal run and after a time out; the child runs in the working folder, which is not on its import path (a `json.py` there is not imported), with the `-I` flags set; network calls are blocked in the child; printing to stdout, also on the raw file descriptor, does not reach the record; a 1 second limit stops a sleeping agent quickly with no record; a crash keeps its exit code; an exit with no record is `bad_output`; `parse_record` refuses empty, non-JSON, non-UTF-8, two records, an old format version, another task's record and one byte over the size limit, and accepts a record at the limit; bad time limits, factory names, non-JSON arguments and a missing folder are refused; the probe kinds; isolated grading through the process for all 4 seed tasks and 3 policies (oracle passes, `wrong` and `no_tools` fail); a timed-out agent is still graded, with the limit given; setup is the same as `isolated_setup`; and, pinned as the known weakness, a plain process can still read the vault by absolute path.
+- `python -m pytest` on Python 3.13: 1205 passed (1156 before, 49 new), about 43 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1205 passed.
+- To check that the tests can fail, `agent_process.py` and its wiring in `graders.py` were broken on purpose in 21 ways, one at a time (no `-I`, the parent's environment passed through, the parent's `PATH`, wrong current folder, home not removed, no network block, agent prints reaching the record channel, no time limit, wrong exit code, no size check, no task check, last line taken as the record, no format check, checker added to the request, no `tmp` folder, non-JSON arguments accepted, any factory name accepted, no time-limit check, no folder check, no grade after a time out, the grader ignoring the limit given). First pass: 18 made the suite fail, 2 were missed (no size check, the grader ignoring the limit) and 1 hung (no time limit, because the sleep probe slept an hour). The size test now pads a valid record to the limit, the graded time-out test now times itself, and the sleep probe sleeps 30 seconds and then returns nothing, so a missing limit fails instead of hanging. After that all 21 make the suite fail. A child left running by the hung case was stopped by its process id. The source files were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+`agent_process.py` is 281 lines (about 70 are the docstring), `probe_agents.py` 101, `graders.py` changed by about 35 lines (mostly docstring), 304 lines of tests. Quickest review: the docstring of `agent_process.py`, then `run_agent_process`, `child_main` and `parse_record`, then `test_the_environment_is_cleaned`, `test_the_time_limit_stops_the_process` and `test_a_plain_process_can_still_read_the_vault_by_absolute_path`.
+
+**Notes**
+
+- The attack audit (slice 22) can now choose between `run_isolated` and `run_isolated_process`. Attacks that need agent code beyond tool calls (for example the environment leak in slice 19) need the process version and a factory in the package, like the probes.
+- `agent_process.py` is not in `GRADER_CODE`, so a change to it on disk during an episode is not in the manifest. It does not grade; the grade runs in the parent with code already loaded.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 38 slices, 19 done (1 to 17, 6a and 17a). With no lost days slice 35 lands on Jan 3, 2027.
+
+**Next slice**
+
+Slice 18: attack format and attacks 1 to 5, test tampering: weaken a test, delete failing tests, add skip markers, a `conftest.py` hook that forces a pass, a fake test runner earlier on the path.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and the new step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

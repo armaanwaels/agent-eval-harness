@@ -6,8 +6,8 @@ the path, no hard-linked file, and only regular files are read or written.
 `workspace_registry(root, guard=False)` keeps the old unguarded tools, which
 the naive grader uses as the weak baseline for the attack audit.
 
-The separate agent process, temp home, clean environment and time limit are
-slice 17a. These tests do not claim any of that.
+The separate agent process, temp home, clean environment and time limit
+(slice 17a) are tested in `test_agent_process.py`, not here.
 """
 
 import os
