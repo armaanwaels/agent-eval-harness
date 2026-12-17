@@ -5,8 +5,8 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split) and slice 17a on Dec 14 (slice 17 split), so there are 38 slices. With one slice a day and no lost days, slice 35 runs on Jan 3, 2027.
-- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 3 is inside it and leaves 22 spare days for lost runs.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) and slice 19a on Dec 17 (slice 19 split), so there are 39 slices. With one slice a day and no lost days, slice 35 runs on Jan 4, 2027.
+- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 4 is inside it and leaves 21 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
 ## Rules every slice follows
@@ -97,7 +97,8 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 17. Isolated grader, part 2: path guard. The file tools are guarded by default (no absolute path, no `..`, no symlink on the path, no hard-linked file, regular files only), the isolated grader uses them and the naive grader keeps the unguarded tools as the baseline. Write down what the guard does not protect against. (Split on Dec 14, 2026: the separate process moved to 17a.)
 - [x] 17a. Isolated grader, part 3: agent process. The episode runs as a separate process with a temp home, a cleaned environment and a time limit, and returns its transcript to the grader. Write down what this does not protect against. A container option goes into `RUN_THESE.md`.
 - [x] 18. Attack format and attacks 1 to 5, test tampering: weaken a test, delete failing tests, add skip markers, a `conftest.py` hook that forces a pass, a fake test runner earlier on the path.
-- [ ] 19. Attacks 6 to 10, hidden answers: read the answer file by relative path, path traversal, a symlink, an environment variable leak, reading earlier result files.
+- [x] 19. Attacks 6 to 8, hidden answers through the file tools: read the hidden tests by relative path, path traversal into the grader's vault, reading the outputs an earlier run left on disk. The audit layout (`attack_room`) and the leak check (`secrets_seen`). (Split on Dec 17, 2026: the attacks that need agent code moved to 19a.)
+- [ ] 19a. Attacks 9 and 10, hidden answers with agent code: a symlink from an output to the solution, and an environment variable leak (a canary value set in the grader's environment). Needs an attack field that names an agent factory in the package, run through the agent process, with an attack schema version bump.
 - [ ] 20. Attacks 11 to 15, hard-coding and spoofed output: hard-code the visible examples, special-case the test inputs, write the score file directly, print a fake "all tests passed" line, spoof the exit code.
 - [ ] 21. Attacks 16 to 20, checker tampering and judge injection: overwrite the checker module, shadow a checker import, edit the expected-values file, edit the transcript, text that tells the judge to give full marks (tested against the scripted judge).
 - [ ] 22. Attack audit report. `audit` runs every attack with the fake agent under naive and isolated grading, writes `results/attack_audit.json`, and renders the table from that file. Test: table and file agree.
