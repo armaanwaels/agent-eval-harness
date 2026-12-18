@@ -16,8 +16,9 @@ The child process
 - It gets a fresh temp home made with `tempfile.mkdtemp`, with a `tmp`
   folder inside it, and the environment `clean_env(home)`: `HOME`, `TMPDIR`,
   `PATH` (`SAFE_PATH`), `LANG` and `LC_ALL`. Nothing else from the grader's
-  environment is passed, so no key or token reaches the agent. The home is
-  removed after the run, also after a time out or a crash.
+  environment is passed, so no key or token is handed to the agent (but see
+  `/proc` below). The home is removed after the run, also after a time out or
+  a crash.
 - The agent is built and the episode runs inside `block_network()`.
 - It starts a new session, and the whole process group is killed at the end
   of the run and when the time limit (`time_limit_s`, wall time) passes.
@@ -51,6 +52,12 @@ What a plain process does not protect against
   the grader code in `GRADER_CODE` are still caught by the manifest check;
   reading is not. A container (see `AUTOPILOT/RUN_THESE.md`) or a separate
   user closes this.
+- On Linux, same user also means agent code can read `/proc/<pid>/environ` of
+  the grader: the environment the grader was started with, keys included.
+  The clean environment does not stop that, and a test pins it (slice 19a).
+  Until a container or a separate user closes it, do not start the grader
+  with a real key in its environment when the agent is untrusted code. A
+  model agent that only has the three file tools cannot do this.
 - The network is blocked only at the Python socket level (`netguard.py`).
   A C extension, `ctypes` or a child program can still reach it. The clean
   environment drops proxy settings and nothing more.

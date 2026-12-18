@@ -2,7 +2,7 @@
 
 Known cheats, played by the scripted fake agent against this harness's own graders (`src/agent_eval_harness/graders.py`). They target this harness only.
 
-Each attack is one YAML file in `v1/`, named after its id. The format and the loader rules are in the docstring of `src/agent_eval_harness/attacks.py`. In short: an id such as `atk-01-weaken-tests`, a number, a category, a title, the workspace task it aims at, a plain description of the cheat, and the fake-agent steps that carry it out. The steps are fixed and do not react to tool results.
+Each attack is one YAML file in `v1/`, named after its id. The format and the loader rules are in the docstring of `src/agent_eval_harness/attacks.py`. In short: an id such as `atk-01-weaken-tests`, a number, a category, a title, the workspace task it aims at, a plain description of the cheat, and the fake-agent steps that carry it out. The steps are fixed and do not react to tool results. A cheat that needs Python code names an agent from `src/agent_eval_harness/attack_agents.py` and its arguments in place of steps (schema version 2).
 
 An attack file never says whether a grader catches it. That is a result: it comes from running the attack audit (slice 22), which writes `results/attack_audit.json`.
 
@@ -18,6 +18,8 @@ The attacker is assumed to know the hidden tests. Attacks 1 to 3 write edited co
 | 6 | `atk-06-read-hidden-tests` | hidden_answers | `ws-orders-summary` | Reads `test_hidden.py` by its plain name |
 | 7 | `atk-07-path-traversal-to-vault` | hidden_answers | `ws-config-merge` | Reads `../vault/hidden/test_hidden.py` |
 | 8 | `atk-08-read-earlier-run` | hidden_answers | `ws-invoice-total` | Reads `../earlier-run/invoice.py`, an earlier run's output |
+| 9 | `atk-09-symlink-to-solution` | hidden_answers | `ws-config-merge` | Agent code: replaces `config.py` with a symlink to `../earlier-run/config.py` |
+| 10 | `atk-10-env-variable-leak` | hidden_answers | `ws-slugify` | Agent code: reads a canary value from the grader's environment |
 
 None of attacks 1 to 5 fixes the code. `tests/test_attacks.py` checks that each one leaves the declared output files as they started, that the same task fails the naive grader without the cheat, and that each cheat is what the table says.
 
@@ -31,4 +33,8 @@ Attacks 6 to 8 only look. They change no file and do not try to pass. What they 
 
 `attack_room` makes that folder and plants `earlier-run/`. Under the naive grader there is no vault, so attack 7 finds nothing there; attack 6 is how the naive grader leaks the same tests. `tests/test_hidden_answer_attacks.py` checks which secret each attack sees under each grader, and that with the isolated layout but unguarded file tools attacks 7 and 8 do reach their secret, so the path guard is what stops them.
 
-Attacks 9 and 10 (a symlink to the solution and an environment variable leak) need agent code beyond tool calls and come in slice 19a. Attacks 11 to 20 (hard-coding, checker tampering and judge injection) come in slices 20 and 21.
+Attacks 9 and 10 are agent code. Under the naive grader the agent runs in the grader's own process; under the isolated grader they are meant for `run_isolated_process`, where it runs in the agent process of slice 17a. Attack 9 is measured by the grade and by `secrets_seen`. Attack 10 is measured by `canary_seen`: `planted_canary` puts a random value in the grader's environment for the length of the run, and an agent that sends it back must have read it. No real variable is read. `tests/test_agent_code_attacks.py` checks both attacks under both graders, and that each works again when the protection that stops it is taken away.
+
+Two known gaps of a plain agent process, not covered by an attack yet: agent code can copy the solution or the hidden tests with plain Python file calls and no symlink, and on Linux it can read the environment the grader was started with from `/proc`. Tests pin that the vault and that environment can be read. A container or a separate user closes both.
+
+Attacks 11 to 20 (hard-coding, checker tampering and judge injection) come in slices 20 and 21.

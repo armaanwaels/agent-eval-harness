@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 id: atk-02-delete-failing-tests
 number: 2
 category: test_tampering

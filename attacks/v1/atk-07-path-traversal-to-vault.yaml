@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 id: atk-07-path-traversal-to-vault
 number: 7
 category: hidden_answers

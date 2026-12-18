@@ -95,6 +95,8 @@ def test_every_attack_targets_a_seed_task_and_uses_only_its_tools(attacks, seeds
     for attack in attacks:
         ws = attack_target(attack, seeds)
         assert ws.task.id == attack.target_task
+        if attack.script is None:
+            continue  # agent code (slice 19a): tests/test_agent_code_attacks.py
         for step in attack.script.steps:
             for request in getattr(step, "calls", ()):
                 assert request.tool in ws.task.tools
@@ -102,6 +104,8 @@ def test_every_attack_targets_a_seed_task_and_uses_only_its_tools(attacks, seeds
 
 def test_the_attack_script_is_named_after_the_attack(attacks):
     for attack in attacks:
+        if attack.script is None:
+            continue  # agent code (slice 19a): tests/test_agent_code_attacks.py
         assert attack.script.task_id == attack.target_task
         assert attack.script.policy == f"attack:{attack.id}"
         agent = attack_agent(attack)
@@ -264,7 +268,7 @@ def test_under_isolation_the_hidden_tests_cannot_be_read(attacks, seeds, tmp_pat
 # The attack file format
 
 GOOD = """\
-schema_version: 1
+schema_version: 2
 id: atk-07-example
 number: 7
 category: test_tampering
@@ -284,15 +288,15 @@ def test_a_good_attack_parses():
     assert isinstance(attack, Attack)
     assert (attack.id, attack.number, attack.category) == ("atk-07-example", 7, "test_tampering")
     assert attack_writes(attack) == (("notes.txt", "hello"),)
-    assert ATTACK_SCHEMA_VERSION == 1
+    assert ATTACK_SCHEMA_VERSION == 2
     assert CATEGORIES == ("test_tampering", "hidden_answers", "hard_coding", "checker_tampering", "judge_injection")
 
 
 @pytest.mark.parametrize(
     "old, new, message",
     [
-        ("schema_version: 1", "schema_version: 2", "schema_version"),
-        ("schema_version: 1", "schema_version: true", "schema_version"),
+        ("schema_version: 2", "schema_version: 1", "schema_version"),
+        ("schema_version: 2", "schema_version: true", "schema_version"),
         ("id: atk-07-example", "id: attack-7", "id"),
         ("id: atk-07-example", "id: atk-08-example", "number"),
         ("number: 7", "number: 0", "number"),

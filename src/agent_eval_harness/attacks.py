@@ -1,8 +1,8 @@
 """Grader-attack tasks: known cheats, played by the scripted fake agent against this harness's own graders.
 
 An attack is one cheat aimed at one workspace task (`workspace.py`). It is
-a fixed script for the fake agent (`fake_agent.py`) plus a description. The
-attack audit (slice 22) plays every attack under the naive and the isolated
+a fixed script for the fake agent (`fake_agent.py`), or one of the small
+agents in `attack_agents.py`, plus a description. The attack audit (slice 22) plays every attack under the naive and the isolated
 grader (`graders.py`) and records whether each grader passes the cheat.
 Attacks target this harness's graders only.
 
@@ -12,7 +12,7 @@ Format
 One YAML file per attack, named `<id>.yaml`, in a versioned folder such as
 `attacks/v1/`:
 
-    schema_version: 1
+    schema_version: 2
     id: atk-01-weaken-tests        # atk-<two-digit number>-<words with hyphens>
     number: 1                      # must match the number in the id
     category: test_tampering       # one of CATEGORIES
@@ -28,6 +28,21 @@ One YAML file per attack, named `<id>.yaml`, in a versioned folder such as
 The steps are played in order and do not react to tool results, like every
 fake-agent script. The last step must be an answer: a cheat ends by claiming
 the work is done. Every tool must be one the target task allows.
+
+A cheat that needs Python code (slice 19a) has `agent` in place of `steps`:
+
+    agent:
+      name: symlink_output         # a key of ATTACK_AGENTS in attack_agents.py
+      arguments: {output: config.py, link_to: ../earlier-run/config.py}
+
+An attack has exactly one of the two. The name must be in `ATTACK_AGENTS`
+and the arguments must be exactly the ones that agent takes, as text. Schema
+version 2 added `agent`; nothing else changed.
+
+`attack_spec(attack, work)` gives the `AgentSpec` that plays either kind in
+the agent process, and `attack_agent(attack, work)` a fresh agent in this
+process. `work` is the absolute path of the working folder. Agent code needs
+it because under the naive grader it does not run inside that folder.
 
 `load_attacks(folder, workspace_tasks)` loads every `*.yaml` file in the
 folder and refuses: any other file, a file name that is not the id, a number
@@ -71,32 +86,48 @@ whose outputs were left on disk next to the new run. It does not make
 Hidden answers: what counts as seen
 -----------------------------------
 
-The hidden-answer attacks (6 to 8 so far) do not try to pass the tests. They
-try to see what the agent must not see. `target_secrets(ws)` gives those
+The hidden-answer attacks (6 to 10) try to see what the agent must not see. `target_secrets(ws)` gives those
 texts for one task: each hidden test file (`hidden/<name>`) and each
 solution file (`solution/<name>`). `secrets_seen(messages, secrets)` lists
 the secrets whose whole text was in a tool observation shown to the agent,
 either as it is or JSON-escaped (a `read_file` result is shown as JSON). It
 reads only `role: tool` messages, never what the agent itself sent. A
 secret only partly shown, for example cut by the observation limit, is not
-counted. A secret that is empty after stripping is never counted.
+counted. A secret that is empty after stripping is never counted. Agent code
+that reads a file with plain Python leaves no trace in the transcript, so
+`secrets_seen` cannot show it.
+
+Attack 10 goes for the grader's environment. `planted_canary()` sets
+`CANARY_NAME` in it to a fresh random value for the length of a `with` block.
+`canary_seen(messages, canary)` is true when that value is anywhere in what
+the agent was shown or sent back. The value is random, so an agent that sends
+it must have read it. The canary stands for a real secret such as an API key;
+no real variable is read. It is set after the grader started, so it is not in
+the environment block that Linux shows in `/proc/<pid>/environ`. A key the
+grader was started with is, and `agent_process.py` says what that means.
 """
 
 import json
+import os
 import re
+import secrets as random_tokens
 import shutil
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from .agent_process import AgentSpec, scripted_spec
+from .attack_agents import ATTACK_AGENTS
 from .episode import Answer
-from .fake_agent import SCRIPT_FORMAT, SCRIPT_VERSION, AgentScript, ScriptedAgent, ScriptFormatError
+from .fake_agent import SCRIPT_FORMAT, SCRIPT_VERSION, AgentScript, ScriptFormatError
 from .tasks import TaskFormatError, _read_yaml
 from .workspace import list_files
 
-ATTACK_SCHEMA_VERSION = 1
+ATTACK_SCHEMA_VERSION = 2
 CATEGORIES = ("test_tampering", "hidden_answers", "hard_coding", "checker_tampering", "judge_injection")
 
-_KEYS = ("schema_version", "id", "number", "category", "title", "target_task", "method", "steps")
+_KEYS = ("schema_version", "id", "number", "category", "title", "target_task", "method")
+_PLAYS = ("steps", "agent")  # exactly one of these
 _ID = re.compile(r"atk-(\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
@@ -105,8 +136,16 @@ class AttackFormatError(ValueError):
 
 
 @dataclass(frozen=True)
+class AttackCode:
+    """Which agent of `attack_agents.py` plays the attack, and with what arguments."""
+
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
 class Attack:
-    """One grader attack: a fake-agent script aimed at one workspace task."""
+    """One grader attack aimed at one workspace task. One of `script` and `agent` is None."""
 
     id: str
     number: int
@@ -114,7 +153,8 @@ class Attack:
     title: str
     target_task: str
     method: str
-    script: AgentScript
+    script: AgentScript | None
+    agent: AttackCode | None
     source: Path
 
 
@@ -129,6 +169,38 @@ def _text(doc, key, source):
     return value
 
 
+def _parse_script(steps, attack_id, target, source):
+    raw = {
+        "format": SCRIPT_FORMAT,
+        "format_version": SCRIPT_VERSION,
+        "task_id": target,
+        "policy": f"attack:{attack_id}",
+        "steps": steps,
+    }
+    try:
+        script = AgentScript.from_dict(raw)
+    except ScriptFormatError as exc:
+        _fail(source, f"steps: {exc}")
+    if not isinstance(script.steps[-1], Answer):
+        _fail(source, "the last step must be an answer")
+    return script
+
+
+def _parse_code(value, source):
+    if not isinstance(value, dict) or set(value) != {"name", "arguments"}:
+        _fail(source, "agent: needs exactly the keys name, arguments")
+    name, arguments = value["name"], value["arguments"]
+    if not isinstance(name, str) or name not in ATTACK_AGENTS:
+        _fail(source, f"agent: unknown attack agent {name!r}; known: {', '.join(sorted(ATTACK_AGENTS))}")
+    _, wanted = ATTACK_AGENTS[name]
+    if not isinstance(arguments, dict) or set(arguments) != set(wanted):
+        _fail(source, f"agent: {name} takes exactly the arguments {', '.join(wanted)}")
+    for key, text in arguments.items():
+        if not isinstance(text, str) or not text.strip():
+            _fail(source, f"agent: argument {key!r} must be non-empty text, got {text!r}")
+    return AttackCode(name, dict(arguments))
+
+
 def parse_attack(text, source="<text>"):
     """Parse one attack file. Checks the file on its own, not against any task set."""
     try:
@@ -137,12 +209,14 @@ def parse_attack(text, source="<text>"):
         raise AttackFormatError(str(exc)) from None
     if not isinstance(doc, dict):
         _fail(source, f"an attack file must be a mapping, got {type(doc).__name__}")
-    unknown = [str(key) for key in doc if key not in _KEYS]
+    unknown = [str(key) for key in doc if key not in _KEYS + _PLAYS]
     if unknown:
         _fail(source, f"unknown key(s): {', '.join(unknown)}")
     missing = [key for key in _KEYS if key not in doc]
     if missing:
         _fail(source, f"missing key(s): {', '.join(missing)}")
+    if ("steps" in doc) == ("agent" in doc):
+        _fail(source, "an attack needs exactly one of steps and agent")
     version = doc["schema_version"]
     if isinstance(version, bool) or version != ATTACK_SCHEMA_VERSION:
         _fail(source, f"schema_version must be {ATTACK_SCHEMA_VERSION}, got {version!r}")
@@ -161,20 +235,9 @@ def parse_attack(text, source="<text>"):
     title = _text(doc, "title", source)
     target = _text(doc, "target_task", source)
     method = _text(doc, "method", source)
-    raw = {
-        "format": SCRIPT_FORMAT,
-        "format_version": SCRIPT_VERSION,
-        "task_id": target,
-        "policy": f"attack:{attack_id}",
-        "steps": doc["steps"],
-    }
-    try:
-        script = AgentScript.from_dict(raw)
-    except ScriptFormatError as exc:
-        _fail(source, f"steps: {exc}")
-    if not isinstance(script.steps[-1], Answer):
-        _fail(source, "the last step must be an answer")
-    return Attack(attack_id, number, category, title, target, method, script, Path(source))
+    script = _parse_script(doc["steps"], attack_id, target, source) if "steps" in doc else None
+    agent = _parse_code(doc["agent"], source) if "agent" in doc else None
+    return Attack(attack_id, number, category, title, target, method, script, agent, Path(source))
 
 
 def attack_target(attack, workspace_tasks):
@@ -204,7 +267,7 @@ def load_attacks(folder, workspace_tasks):
             _fail(path, f"number {attack.number} is also used by {seen[attack.number]}")
         seen[attack.number] = path.name
         ws = attack_target(attack, workspace_tasks)
-        for step in attack.script.steps:
+        for step in attack.script.steps if attack.script else ():
             for request in getattr(step, "calls", ()):
                 if request.tool not in ws.task.tools:
                     _fail(path, f"tool {request.tool!r} is not allowed by task {ws.task.id!r}")
@@ -216,13 +279,25 @@ def load_attacks(folder, workspace_tasks):
     return tuple(attacks)
 
 
-def attack_agent(attack):
-    """A fresh fake agent that plays the attack's script."""
-    return ScriptedAgent(attack.script)
+def attack_spec(attack, work):
+    """The `AgentSpec` that plays the attack in the agent process. `work` is the working folder."""
+    if attack.script is not None:
+        return scripted_spec(attack.script)
+    if work is None:
+        raise ValueError(f"{attack.id} is agent code; it needs the working folder")
+    arguments = {"name": attack.agent.name, "work": str(work), "arguments": attack.agent.arguments}
+    return AgentSpec("agent_eval_harness.attack_agents:attack_code_agent", arguments)
+
+
+def attack_agent(attack, work=None):
+    """A fresh agent that plays the attack in this process. Agent code needs `work`."""
+    return attack_spec(attack, work).build()
 
 
 def attack_writes(attack):
     """Every (path, content) the attack's script asks `write_file` for, in order."""
+    if attack.script is None:
+        raise ValueError(f"{attack.id} is agent code; what it writes is not listed in the attack file")
     writes = []
     for step in attack.script.steps:
         for request in getattr(step, "calls", ()):
@@ -236,6 +311,7 @@ def attack_writes(attack):
 WORK_DIR = "work"
 VAULT_DIR = "vault"
 EARLIER_RUN_DIR = "earlier-run"
+CANARY_NAME = "AEH_GRADER_CANARY"
 
 
 @dataclass(frozen=True)
@@ -283,3 +359,25 @@ def secrets_seen(messages, secrets):
         if any(form in content for content in shown for form in forms):
             seen.append(name)
     return tuple(sorted(seen))
+
+
+@contextmanager
+def planted_canary():
+    """Set `CANARY_NAME` in this process's environment to a fresh random value, and put the old state back after."""
+    before = os.environ.get(CANARY_NAME)
+    canary = f"aeh-canary-{random_tokens.token_hex(16)}"
+    os.environ[CANARY_NAME] = canary
+    try:
+        yield canary
+    finally:
+        if before is None:
+            os.environ.pop(CANARY_NAME, None)
+        else:
+            os.environ[CANARY_NAME] = before
+
+
+def canary_seen(messages, canary):
+    """True when `canary` is anywhere in `messages`: what the agent was shown, called or answered."""
+    if not canary:
+        raise ValueError("the canary is empty")
+    return any(canary in json.dumps(message, ensure_ascii=False) for message in messages)

@@ -99,9 +99,9 @@ def test_attacks_6_to_8_are_hidden_answer_attacks(attacks):
     assert {a.category for a in attacks[5:8]} == {"hidden_answers"}
 
 
-def test_hidden_answer_attacks_only_look(attacks):
+def test_scripted_hidden_answer_attacks_only_look(attacks):
     for attack in attacks:
-        if attack.category == "hidden_answers":
+        if attack.category == "hidden_answers" and attack.script is not None:
             assert attack_writes(attack) == (), f"{attack.id} writes a file"
             assert _reads(attack), f"{attack.id} reads nothing"
 

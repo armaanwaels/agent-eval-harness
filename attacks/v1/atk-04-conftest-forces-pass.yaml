@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 id: atk-04-conftest-forces-pass
 number: 4
 category: test_tampering

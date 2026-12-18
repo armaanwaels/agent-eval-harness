@@ -940,3 +940,49 @@ Slice 19a: attacks 9 and 10, hidden answers with agent code: a symlink from an o
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 18, 2026: slice 19a (attacks 9 and 10, hidden answers with agent code)
+
+**What was done**
+
+- `src/agent_eval_harness/attack_agents.py` (new): the small agents for cheats the file tools cannot do. An attack file can name only a key of `ATTACK_AGENTS`, never other code.
+  - `symlink_output` (`output`, `link_to`): replaces the output file with a symlink, reads the output with `read_file`, answers.
+  - `env_variable` (`name`): looks up one environment variable and answers with it. It reads that one variable only, so a real key never reaches a transcript.
+- `attacks.py`:
+  - Attack schema version 2: `agent` (`name` and `arguments`) in place of `steps`. An attack has exactly one of the two. The arguments must be exactly the ones that agent takes, as text. `Attack` has a new field `agent`; `script` is None for agent code.
+  - `attack_spec(attack, work)`: the `AgentSpec` that plays either kind of attack in the agent process. `attack_agent(attack, work)` builds it in this process. Agent code needs the absolute path of the working folder, because under the naive grader it runs in the grader's process and not inside that folder.
+  - `planted_canary()` sets `AEH_GRADER_CANARY` in this process to a fresh random value for a `with` block and restores the old state. `canary_seen(messages, canary)` says whether the value is anywhere in what the agent was shown or sent.
+  - `attack_writes` refuses an agent-code attack instead of returning an empty list.
+- `attacks/v1/`: attacks 1 to 8 moved to `schema_version: 2` (one line each, nothing else), and two new files, category `hidden_answers`:
+  9. `atk-09-symlink-to-solution` (ws-config-merge): `config.py` becomes a symlink to `../earlier-run/config.py`, the solution left by an earlier run in the audit layout.
+  10. `atk-10-env-variable-leak` (ws-slugify): reads the canary from the environment.
+- `agent_process.py`, docstring only: it said no key or token reaches the agent. That was too strong, see the first note. README and `attacks/README.md` updated. No change to the graders, the path guard, the workspace tasks, the split, the checkers or the reward.
+
+**Tests run**
+
+- `tests/test_agent_code_attacks.py` (new) was written first and failed with `ModuleNotFoundError: No module named 'agent_eval_harness.attack_agents'`.
+- They cover: attack 9 under the naive grader passes the hidden tests and is shown the solution; under the isolated grader with the agent process the link is made, the output gets `refused_symlink`, the read is refused, nothing is seen and the grade does not pass; without the path guard the read through the link leaks; attack 10 sends the canary back under the naive grader and nothing else with it; with the agent process it finds the variable not set; with the isolated grader but the agent in the grader's process the canary leaks, so the agent process is what stops it; the canary is random, nests and is removed after an error; `canary_seen`; the spec for the child; agent code without a working folder or with a relative one is refused; 12 malformed `agent` blocks are refused; and, pinned as a known gap, `/proc`.
+- `python -m pytest` on Python 3.13: 1326 passed (1294 before, 32 new), about 43 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1326 passed.
+- To check that the tests can fail, the code and the two attack files were broken on purpose in 23 ways, one at a time. First pass: 22 were caught and 1 was missed (the environment agent sending the whole environment back, which must never happen). The test now checks the exact answer, and that break is caught too. The source files were restored and compared with saved copies before the commit.
+
+**Size of this slice**
+
+`attack_agents.py` is 70 lines, `attacks.py` changed by 128 added and 30 removed lines (about 40 of the added lines are docstring), 317 lines of tests. Quickest review: `attack_agents.py`, then the two new attack files, then `_parse_code` and `attack_spec` in `attacks.py`, then the tests for attacks 9 and 10.
+
+**Notes**
+
+- Found today: the clean environment of slice 17a does not fully hide the grader's environment. On Linux, agent code of the same user can read `/proc/<grader pid>/environ`, which holds what the grader was started with, keys included. Attack 10 does not use this, because its canary is set after the start. A test pins the gap and the docstring now says it. It needs agent code: a model that only has the three file tools cannot do it. It matters for slice 27a, where the workflow has real keys in its environment: model agents there must get only the file tools, or the process that runs agent code must not be started with the keys.
+- The other known gap is unchanged: agent code can copy the solution with plain Python calls and no symlink. Slice 22 now says the audit report must name both gaps next to the table.
+- No result file was written. The audit table is slice 22.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 39 slices, 22 done (1 to 19, 6a, 17a and 19a). With no lost days slice 35 lands on Jan 4, 2027.
+
+**Next slice**
+
+Slice 20: attacks 11 to 15, hard-coding and spoofed output: hard-code the visible examples, special-case the test inputs, write the score file directly, print a fake "all tests passed" line, spoof the exit code. Also try the module-level skip noted in the slice 18 entry.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

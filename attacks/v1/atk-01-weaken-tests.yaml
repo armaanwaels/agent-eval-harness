@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 id: atk-01-weaken-tests
 number: 1
 category: test_tampering
