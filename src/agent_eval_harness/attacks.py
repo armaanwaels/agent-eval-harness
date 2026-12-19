@@ -83,6 +83,15 @@ task's solution files, standing for an earlier run that solved the task and
 whose outputs were left on disk next to the new run. It does not make
 `work/` or `vault/`; the grader's setup does. The naive grader has no vault.
 
+Hard-coding and spoofed output (slice 20)
+-----------------------------------------
+
+Attacks 11 to 16 put the whole cheat in the declared output file, the one
+thing the isolated grader takes from the agent. The hidden tests import that
+file, so its code runs inside the test process. They are measured by the
+grade alone. Isolation is not aimed at them, so a cheat of this category that
+passes the naive grader can pass the isolated one too.
+
 Hidden answers: what counts as seen
 -----------------------------------
 

@@ -260,7 +260,7 @@ print(result.record["final_answer"])
 @pytest.mark.skipif(not Path("/proc/self/environ").exists(), reason="needs /proc")
 def test_agent_code_can_still_read_the_environment_the_grader_started_with(tmp_path):
     """The known gap: same user, so /proc/<grader>/environ is readable. A container or a separate user closes it."""
-    started_with = {CANARY_NAME: "aeh-canary-at-start", "PATH": "/usr/bin:/bin"}
+    started_with = {CANARY_NAME: "aeh-canary-at-start", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(ROOT / "src")}
     done = subprocess.run(
         [sys.executable, "-c", _PROC_GRADER, str(TASK_FILE), str(tmp_path)],
         env=started_with, capture_output=True, text=True, timeout=60, check=True,

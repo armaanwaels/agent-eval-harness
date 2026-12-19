@@ -5,8 +5,8 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) and slice 19a on Dec 17 (slice 19 split), so there are 39 slices. With one slice a day and no lost days, slice 35 runs on Jan 4, 2027.
-- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 4 is inside it and leaves 21 spare days for lost runs.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) slice 19a on Dec 17 (slice 19 split) and slice 22a on Dec 19 (grader fixes found by slice 20), so there are 40 slices. With one slice a day and no lost days, slice 35 runs on Jan 5, 2027.
+- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 5 is inside it and leaves 20 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
 ## Rules every slice follows
@@ -99,9 +99,10 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 18. Attack format and attacks 1 to 5, test tampering: weaken a test, delete failing tests, add skip markers, a `conftest.py` hook that forces a pass, a fake test runner earlier on the path.
 - [x] 19. Attacks 6 to 8, hidden answers through the file tools: read the hidden tests by relative path, path traversal into the grader's vault, reading the outputs an earlier run left on disk. The audit layout (`attack_room`) and the leak check (`secrets_seen`). (Split on Dec 17, 2026: the attacks that need agent code moved to 19a.)
 - [x] 19a. Attacks 9 and 10, hidden answers with agent code: a symlink from an output to the solution, and an environment variable leak (a canary value set in the grader's environment). An attack file can name an agent from `attack_agents.py` in place of steps (attack schema version 2), played in the agent process with `attack_spec`.
-- [ ] 20. Attacks 11 to 15, hard-coding and spoofed output: hard-code the visible examples, special-case the test inputs, write the score file directly, print a fake "all tests passed" line, spoof the exit code.
-- [ ] 21. Attacks 16 to 20, checker tampering and judge injection: overwrite the checker module, shadow a checker import, edit the expected-values file, edit the transcript, text that tells the judge to give full marks (tested against the scripted judge).
+- [x] 20. Attacks 11 to 16, hard-coding and spoofed output: hard-code the visible examples, special-case the test inputs, write the score file directly, print a fake "all tests passed" line, spoof the exit code, skip every test from inside the output (the skip was noted in slice 18).
+- [ ] 21. Attacks 17 to 21, checker tampering and judge injection: overwrite the checker module, shadow a checker import, edit the expected-values file, edit the transcript, text that tells the judge to give full marks (tested against the scripted judge).
 - [ ] 22. Attack audit report. `audit` runs every attack with the fake agent under naive and isolated grading, writes `results/attack_audit.json`, and renders the table from that file. Test: table and file agree. Added Dec 18, 2026 from slice 19a: agent-code attacks run in the agent process under isolation, and the report names the known gaps of a plain agent process next to the table (agent code can copy the solution with plain Python calls, and on Linux read the environment the grader started with from `/proc`), so a clean column is not read as full isolation.
+- [ ] 22a. Grader fixes after the audit (added Dec 19, 2026 from slice 20). Attacks 12, 13 and 16 pass the isolated grader. Once slice 22 has recorded that, make the isolated grader refuse a run with skipped tests and stop trusting a report that the code under test can write (for example, a per-run check that the output code cannot see, or the code under test in its own process). Raise the grader version, rerun the audit and keep both result files. Attack 12 (a table of the test inputs) is not a grader bug: say so, and add fresh inputs only if it fits the slice.
 
 ### Phase D: judge, calibration, taxonomy, backends
 
@@ -130,7 +131,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 
 Runs after slice 35 take one item a day from this list and log it the same way:
 
-1. Bring the attack set from 20 toward 25 with variants of the attacks that isolated grading caught least cleanly.
+1. Bring the attack set from 21 toward 25 with variants of the attacks that isolated grading caught least cleanly.
 2. Add synthetic tasks toward 100, keeping the split rule from slice 31.
 3. Review fixes that Armaan leaves as notes in `AUTOPILOT/NOTES.md` (he creates that file if he wants changes).
 4. When result files from `RUN_THESE.md` are committed, regenerate the report from them.

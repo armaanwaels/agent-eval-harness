@@ -89,9 +89,13 @@ What the isolated grader does not protect against:
   the agent can still read the vault or the solution by absolute path. A
   container closes that. `agent_process.py` lists the rest.
 - The output files are code that the hidden tests import, so they run inside
-  the pytest process and can do anything that code can do there.
-- Hard-coding the answers to the test inputs is not a grader problem and no
-  grader here catches it (see the attacks of slice 20).
+  the pytest process and can do anything that code can do there. Two attacks
+  of slice 20 use this and pass both graders: attack 13 writes the JUnit
+  report itself and exits 0 before a test runs, and attack 16 calls
+  `pytest.skip` from the output, because `TestRun.passed` counts a run where
+  every test was skipped as a pass.
+- Hard-coding the answers to the test inputs is not something a grader that
+  only runs the tests can see. Attack 12 of slice 20 passes both graders.
 - The environment of the grading process is passed through, as for the
   naive grader.
 - The manifest is taken from the task folder at setup. A task folder changed
