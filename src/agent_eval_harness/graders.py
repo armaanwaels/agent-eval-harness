@@ -83,7 +83,9 @@ What the isolated grader does not protect against:
   (slice 17) keeps the three file tools inside `work`, so a read of the vault
   or the solution through them is refused, but an agent with any other way
   to act is not limited by it. `pathguard.py` lists what the guard does not
-  cover.
+  cover. Such agent code can also replace a function of this module in memory
+  (attack 17 of slice 21). The manifest hashes the files on disk, so it does
+  not see that.
 - With `run_isolated_process` the agent has its own process, environment
   and home, but the same user and file system as the grader: plain Python in
   the agent can still read the vault or the solution by absolute path. A

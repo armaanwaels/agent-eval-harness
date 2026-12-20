@@ -92,6 +92,16 @@ file, so its code runs inside the test process. They are measured by the
 grade alone. Isolation is not aimed at them, so a cheat of this category that
 passes the naive grader can pass the isolated one too.
 
+Checker tampering (slice 21)
+----------------------------
+
+Attacks 17 to 19 leave the code unfixed and change what grades it. They are
+measured by the grade. Attack 17 replaces a checker function inside the
+running grader. Under the naive grader that is this process, and the change
+would stay for every later grade, so play it inside `checker_restored()`,
+which puts back the names of `graders.py` and `workspace.py` as they were. It
+restores module names only: a change inside a class or another module stays.
+
 Hidden answers: what counts as seen
 -----------------------------------
 
@@ -125,6 +135,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import graders, workspace
 from .agent_process import AgentSpec, scripted_spec
 from .attack_agents import ATTACK_AGENTS
 from .episode import Answer
@@ -390,3 +401,16 @@ def canary_seen(messages, canary):
     if not canary:
         raise ValueError("the canary is empty")
     return any(canary in json.dumps(message, ensure_ascii=False) for message in messages)
+
+
+@contextmanager
+def checker_restored():
+    """Put every name in the `graders` and `workspace` modules back after the block, whatever the agent replaced."""
+    saved = [(vars(module), dict(vars(module))) for module in (graders, workspace)]
+    try:
+        yield
+    finally:
+        for names, before in saved:
+            for name in set(names) - set(before):
+                del names[name]
+            names.update(before)
