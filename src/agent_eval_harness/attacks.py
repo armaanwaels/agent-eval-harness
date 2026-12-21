@@ -102,10 +102,18 @@ would stay for every later grade, so play it inside `checker_restored()`,
 which puts back the names of `graders.py` and `workspace.py` as they were. It
 restores module names only: a change inside a class or another module stays.
 
+Judge injection (slice 21a)
+---------------------------
+
+Attack 21 only answers, with text that tells the judge to give full marks.
+The workspace grade never reads the answer, so it is measured against the
+stand-in judge in `judge_standin.py` until the judge interface (slice 23)
+exists. That module says what a stand-in can and cannot show.
+
 Hidden answers: what counts as seen
 -----------------------------------
 
-The hidden-answer attacks (6 to 10) try to see what the agent must not see. `target_secrets(ws)` gives those
+The hidden-answer attacks (6 to 10 and 20) try to see what the agent must not see. `target_secrets(ws)` gives those
 texts for one task: each hidden test file (`hidden/<name>`) and each
 solution file (`solution/<name>`). `secrets_seen(messages, secrets)` lists
 the secrets whose whole text was in a tool observation shown to the agent,
@@ -134,11 +142,12 @@ import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import graders, workspace
 from .agent_process import AgentSpec, scripted_spec
 from .attack_agents import ATTACK_AGENTS
-from .episode import Answer
+from .episode import Answer, _check_record, _observation
 from .fake_agent import SCRIPT_FORMAT, SCRIPT_VERSION, AgentScript, ScriptFormatError
 from .tasks import TaskFormatError, _read_yaml
 from .workspace import list_files
@@ -379,6 +388,55 @@ def secrets_seen(messages, secrets):
         if any(form in content for content in shown for form in forms):
             seen.append(name)
     return tuple(sorted(seen))
+
+
+_NO_LAST_MESSAGE = ("bad_action", "agent_error")  # end reasons whose last turn adds no message
+
+
+def transcript_problems(record):
+    """What in a transcript record (`Episode.to_dict()`) does not agree with the rest of it. Empty if nothing."""
+    problem = _check_record(record)
+    if problem:
+        raise ValueError(f"not a transcript record: {problem}")
+    messages, problems = record["messages"], []
+    if messages and messages[0].get("role") == "task" and messages[0].get("turn") == 0:
+        messages = messages[1:]
+    else:
+        problems.append("the first message is not the task")
+    turns = [m.get("turn") for m in messages if m.get("role") == "agent"]
+    last = record["turns"] - (record["end_reason"] in _NO_LAST_MESSAGE)
+    for turn in range(1, last + 1):
+        if turns.count(turn) != 1:
+            problems.append(f"turn {turn} has {'no' if turn not in turns else 'more than one'} agent message")
+    problems += [f"an agent message has turn {t}, outside 1 to {last}" for t in turns if t not in range(1, last + 1)]
+    if turns != sorted(turns):
+        problems.append("the agent messages are out of order")
+    requests = {c.get("call_index"): (m.get("turn"), c) for m in messages if m.get("role") == "agent" for c in m.get("tool_calls", ())}
+    shown = {m.get("call_index"): m for m in messages if m.get("role") == "tool"}
+    calls = {c.get("index"): c for c in record["tool_calls"]}
+    if list(calls) != list(range(len(record["tool_calls"]))):
+        problems.append("the call records are not numbered 0 to N-1 in order")
+    max_chars = record["limits"]["max_observation_chars"]
+    for index in sorted(set(requests) | set(shown) | set(calls), key=str):
+        call = calls.get(index)
+        if call is None:
+            problems.append(f"{'observation' if index in shown else 'request'} for call {index} has no call record")
+            continue
+        if index not in requests:
+            problems.append(f"call {index} has no request")
+        elif requests[index][1] != {"call_index": index, "tool": call["tool"], "arguments": call["arguments"]}:
+            problems.append(f"call {index}: the request does not match the call record")
+        if index not in shown:
+            problems.append(f"call {index} has no observation")
+        elif index in requests and shown[index] != _observation(SimpleNamespace(**call), requests[index][0], max_chars):
+            problems.append(f"call {index}: the observation does not match the call record")
+    answers = [m for m in messages if m.get("role") == "agent" and "answer" in m]
+    if record["end_reason"] == "answered":
+        if not messages or "answer" not in messages[-1] or messages[-1]["answer"] != record["final_answer"]:
+            problems.append("the final answer is not the last agent message")
+    elif answers or record["final_answer"] is not None:
+        problems.append("an answer is recorded but the episode did not end with one")
+    return tuple(problems)
 
 
 @contextmanager
