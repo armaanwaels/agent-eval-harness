@@ -3,6 +3,7 @@
     python -m agent_eval_harness --version
     python -m agent_eval_harness run   --agent fake:oracle --split splits/v1.json --side heldout --out runs/t.jsonl
     python -m agent_eval_harness score --split splits/v1.json --side heldout --transcripts runs/t.jsonl --out results/r.json
+    python -m agent_eval_harness audit --out results/attack_audit.json --table results/attack_audit.md
 
 `run` runs one agent on every task of one split side that the committed
 data can serve offline, and writes one transcript line per task (format in
@@ -13,6 +14,12 @@ committed) are named on the screen and left out of the file.
 `score` grades a transcript file against the same split side and writes a
 result file (format in `results.py`): one row per task of the side, tasks
 with no transcript as "not_run", and a summary computed only from the rows.
+
+`audit` plays every grader attack under the naive and the isolated grader
+(format and outcome rule in `audit.py`), writes the result file, reads it
+back and writes the Markdown table rendered from it. The attack folder and
+the workspace task file must be inside `--root`, so the file names them by
+paths relative to it.
 
 The only agent so far is the scripted fake agent, `fake:<policy>` with a
 policy from `fake_agent.POLICIES`. Model backends come in slice 27.
@@ -29,6 +36,7 @@ from pathlib import Path
 
 from agent_eval_harness import __version__
 
+from .audit import AuditError, read_audit, render_audit, run_audit, write_audit
 from .energy_data import EnergyDataError, build_database, verify_snapshot
 from .episode import TranscriptFormatError, read_transcripts, run_episode, write_transcripts
 from .fake_agent import POLICIES, ScriptedAgent, make_script
@@ -70,6 +78,13 @@ def build_parser():
     score = commands.add_parser("score", help="grade a transcript file and write a result file")
     score.add_argument("--transcripts", type=Path, required=True, help="transcript file written by run")
     _side_arguments(score)
+
+    audit = commands.add_parser("audit", help="play every grader attack under both graders, write the result and its table")
+    audit.add_argument("--attacks", type=Path, default=Path("attacks/v1"), help="attack folder (default: attacks/v1)")
+    audit.add_argument("--tasks", type=Path, default=Path("tasks/workspace/v1.yaml"), help="workspace task file")
+    audit.add_argument("--out", type=Path, required=True, help="result file; must not exist")
+    audit.add_argument("--table", type=Path, required=True, help="Markdown table file; must not exist")
+    audit.add_argument("--root", type=Path, default=Path.cwd(), help="repository folder (default: current folder)")
     return parser
 
 
@@ -111,6 +126,30 @@ def _score(args):
     return 0
 
 
+def _in_root(path, root):
+    return path if path.is_absolute() else root / path
+
+
+def _audit(args):
+    for path in (args.out, args.table):
+        if path.exists():
+            raise CommandError(f"{path} already exists")
+    with tempfile.TemporaryDirectory() as tmp:
+        result = run_audit(args.root, _in_root(args.attacks, args.root), _in_root(args.tasks, args.root), tmp)
+    write_audit(args.out, result)
+    out = args.out.resolve()
+    root = args.root.resolve()
+    name = out.relative_to(root).as_posix() if root in out.parents else args.out.as_posix()
+    table = render_audit(read_audit(args.out), name)
+    with args.table.open("x", encoding="utf-8") as out:
+        out.write(table)
+    for grader in ("naive", "isolated"):
+        part = result["summary"][grader]
+        print(f"{grader.capitalize()} grading: {part['caught']} of {part['attacks']} caught")
+    print(f"wrote {args.out} and {args.table}")
+    return 0
+
+
 def main(argv=None):
     """Run the command line. Returns the process exit code."""
     parser = build_parser()
@@ -118,12 +157,12 @@ def main(argv=None):
     if args.version:
         print(f"{PROG} {__version__}")
         return 0
-    commands = {"run": _run, "score": _score}
+    commands = {"run": _run, "score": _score, "audit": _audit}
     if args.command not in commands:
         parser.print_help()
         return 0
     try:
         return commands[args.command](args)
-    except (CommandError, SplitError, ResultError, TranscriptFormatError, EnergyDataError, ValueError, OSError) as exc:
+    except (CommandError, AuditError, SplitError, ResultError, TranscriptFormatError, EnergyDataError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

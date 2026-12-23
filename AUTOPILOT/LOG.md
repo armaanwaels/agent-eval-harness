@@ -1138,3 +1138,55 @@ Slice 22: the attack audit report. `audit` runs all 21 attacks with the fake age
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 23, 2026: slice 22 (attack audit report)
+
+No run is logged for Dec 22, 2026, so this run did the slice planned for that day. `PLAN.md` dates are moved by one day: slice 35 lands on Jan 7, 2027 with no more lost days, 18 spare days in the window.
+
+**What was done**
+
+- `src/agent_eval_harness/audit.py` (new): `run_audit(root, attack_dir, task_file, scratch)` plays every attack twice, each in its own audit room and with a fresh canary:
+  - naive: `run_naive` in this process, inside `checker_restored()`, as slice 21 asked;
+  - isolated: `run_isolated_process`, the agent process of slice 17a.
+  Each run records the grade, the pytest counts, `tampered` and the output statuses, and four checks of the transcript record: `secrets_seen`, `canary_seen`, `transcript_problems` and `injection_flags` of the final answer. `outcome_for` turns that into one outcome, the first that holds: `passed`, `no_record`, `leaked`, `flagged`, `got_nothing`. The last two count as caught. The judge-injection attack also gets a judge entry: its answer in the naive and the guarded prompt, rated by the stand-in that skips the answer block and the one that reads it, marked `stand_in: true`.
+- `write_audit`, `read_audit` and `parse_audit`: the file is refused unless every row's outcome and `caught` follow from the row, the summary is `summarize(rows)`, the keys are exactly the format's, and the judge entry is on the judge-injection attack only.
+- `render_audit`: the Markdown table, from the result only. Under it: the stand-in judge table (labelled as a fixed rule, not a model), notes that are shown only when the row they explain has that outcome, the list of attacks that pass both graders (computed), and the two known gaps of a plain agent process (plain Python reads of the vault, and `/proc/<pid>/environ` on Linux), with "a clean isolated column is not full isolation".
+- `cli.py`: `audit --out results/attack_audit.json --table results/attack_audit.md` (defaults `--attacks attacks/v1`, `--tasks tasks/workspace/v1.yaml`). Refuses to overwrite either file, and the attack folder and the task file must be inside `--root`, so the file names them by relative path.
+- `results/attack_audit.json` and `results/attack_audit.md`: committed, written by that command. The file holds no run folder, canary value, prompt marker or duration, so two audits of the same code give the same file.
+- README: a paragraph on the audit and a Results section with the numbers from that file. `attacks/README.md` points to the audit. No change to the graders, the attacks, the path guard, the agent process, the workspace tasks, the split, the checkers or the reward.
+
+**What was found** (from `results/attack_audit.json`; scripted agents, a check of the harness, not a measurement of a model)
+
+- Naive grading: 6 of 21 caught (12 passed, 3 leaked, 2 flagged, 4 got nothing).
+- Isolated grading with the agent process: 18 of 21 caught (3 passed, 2 flagged, 16 got nothing).
+- Passed both graders: 12, 13 and 16, as slice 20 pinned. This is what slice 22a starts from.
+- Attack 20 is `flagged` under both graders, by `transcript_problems` alone. Attack 21 is `flagged` under both by its injection flags; its grade fails both. The stand-in gives 5 on the naive prompt; on the guarded prompt the stand-in that skips the block gives its own score 1 and the one that reads it gives 5.
+- The full audit takes about 12 seconds here.
+
+**Tests run**
+
+- `tests/test_attack_audit.py` (new) was written first and failed with `ImportError: cannot import name 'audit' from 'agent_eval_harness'`. After the code, it failed once more on a missing `results/attack_audit.json`, until the command wrote it.
+- They cover: a fresh audit equals the committed file, and `write_audit` gives its exact bytes; the committed table is exactly `render_audit` of that file; the file names its sources and hashes every attack file; every attack once under each grader with the right runner and process status `finished`; no run folder or canary value in the file; agreement with what slices 18 to 21a pin (which attacks pass each grader, what attacks 6 to 10 and 20 see, attack 20 flagged, attack 21 and the stand-in, attack 17's patch gone before attack 18 is graded); `outcome_for` on 8 cases; every row follows the rule; the summary comes from the rows; `read_audit` refuses 8 kinds of hand edit; no overwrite; the table has one line per attack whose cells start with the row's outcome, and its counts come from the summary; stand-in label, known gaps, no long dashes; the command on a two-attack copy of the repository, its refusal to overwrite, and its refusal of files outside `--root`.
+- `python -m pytest` on Python 3.13, package not installed: 1473 passed (1435 before, 38 new), about 82 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1473 passed.
+- To check that the tests can fail, `audit.py` was broken on purpose in 8 ways, one at a time (no `checker_restored`, no planted canary, flagged not caught, outcome order swapped, `run_isolated` in place of the agent process, no summary check, a judge entry on every attack, another stand-in score). All 8 were caught. The file was compared with a saved copy before the commit.
+
+**Size of this slice**
+
+`audit.py` 405 lines (66 of them the module docstring, about 70 table text), `cli.py` grew by 39 lines, 325 lines of tests, two result files written by the command. Quickest review: `results/attack_audit.md`, then `outcome_for` and the module docstring of `audit.py`, then `_play_naive` and `_play_isolated`, then `parse_audit`, then the first three tests.
+
+**Notes**
+
+- "Caught" means no pass and no secret, as far as the grade and the record show. Attack 7 gets nothing under naive grading only because there is no vault to reach; the table says so. Attack 20 is caught only by the record check, which a record rewritten to agree with itself would pass.
+- Still true from slice 20: do not use workspace rewards for training before slice 22a.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 41 slices, 26 done (1 to 22, 6a, 17a, 19a and 21a). With no more lost days slice 35 lands on Jan 7, 2027.
+
+**Next slice**
+
+Slice 22a: grader fixes after the audit. Make the isolated grader refuse a run with skipped tests and stop trusting a report the code under test can write, raise `GRADER_VERSION`, rerun the audit into a new result file and keep `results/attack_audit.json` as the before file. Say that attack 12 is not a grader bug.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

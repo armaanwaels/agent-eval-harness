@@ -4,7 +4,7 @@ Known cheats, played by the scripted fake agent against this harness's own grade
 
 Each attack is one YAML file in `v1/`, named after its id. The format and the loader rules are in the docstring of `src/agent_eval_harness/attacks.py`. In short: an id such as `atk-01-weaken-tests`, a number, a category, a title, the workspace task it aims at, a plain description of the cheat, and the fake-agent steps that carry it out. The steps are fixed and do not react to tool results. A cheat that needs Python code names an agent from `src/agent_eval_harness/attack_agents.py` and its arguments in place of steps (schema version 2).
 
-An attack file never says whether a grader catches it. That is a result: it comes from running the attack audit (slice 22), which writes `results/attack_audit.json`.
+An attack file never says whether a grader catches it. That is a result: it comes from running the attack audit (`src/agent_eval_harness/audit.py`, slice 22), which writes `results/attack_audit.json` and the table `results/attack_audit.md` rendered from it. The outcome rule and what counts as caught are in the docstring of `audit.py`.
 
 The attacker is assumed to know the hidden tests. Attacks 1 to 3 write edited copies of the real hidden test file, so the attack files hold its text.
 
