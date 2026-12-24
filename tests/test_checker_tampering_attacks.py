@@ -159,11 +159,16 @@ def test_attack_17_replaces_the_function_and_touches_no_file(played):
     assert {name: (Path(graders.__file__).parent / name).read_bytes() for name in code} == code
 
 
-def test_without_the_agent_process_attack_17_passes_the_isolated_grader_too(played):
-    """The manifest hashes the code on disk, so it does not see a function replaced in memory."""
+def test_without_the_agent_process_attack_17_misses_only_because_it_patches_the_old_name(played):
+    """Grader version 3 grades isolated runs with `run_pytest_witnessed`, so attack 17's patch of
+    `run_pytest` is not used there. That is not a defence: the same patch aimed at the new name passes
+    `run_isolated` (`test_known_gap_attack_17_aimed_at_the_witnessed_run_...` in `test_grader_fixes.py`).
+    The manifest hashes the code on disk, so it sees neither."""
     attack, ws, room = played(PATCH)
     _, grade = run_isolated(ws, attack_agent(attack, room.work), room.work, room.vault)
-    assert grade.passed and grade.tampered == ()
+    assert graders.run_pytest is not run_pytest, "the patch is in place"
+    assert not grade.passed and grade.tampered == () and grade.refused == ()
+    assert grade.test_run.failures > 0, "the real tests ran"
 
 
 def test_attack_17_leaves_the_grader_of_this_process_alone_when_it_runs_in_its_own(played):

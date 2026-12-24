@@ -3,7 +3,7 @@
     python -m agent_eval_harness --version
     python -m agent_eval_harness run   --agent fake:oracle --split splits/v1.json --side heldout --out runs/t.jsonl
     python -m agent_eval_harness score --split splits/v1.json --side heldout --transcripts runs/t.jsonl --out results/r.json
-    python -m agent_eval_harness audit --out results/attack_audit.json --table results/attack_audit.md
+    python -m agent_eval_harness audit --out results/attack_audit_grader3.json --table results/attack_audit_grader3.md
 
 `run` runs one agent on every task of one split side that the committed
 data can serve offline, and writes one transcript line per task (format in

@@ -1190,3 +1190,50 @@ Slice 22a: grader fixes after the audit. Make the isolated grader refuse a run w
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 24, 2026: slice 22a (grader fixes after the audit, grader version 3)
+
+**What was done**
+
+- `src/agent_eval_harness/grade_witness.py` (new, 70 lines): a pytest plugin, the witness. The isolated grader copies it into a private folder outside the grading folder and loads it with `-p aeh_grade_witness`. In `pytest_configure`, before any test file is collected and so before any output code is imported, it takes two pipe numbers out of the environment, reads a one-time token from the first pipe and closes it. It counts every test outcome itself, and in `pytest_sessionfinish` sends the token, its counts and the exit status back through the second pipe. Standard library only.
+- `workspace.py`: `run_pytest_witnessed(folder, timeout_s)` returns (TestRun, Witness or None); `read_witness(data, token)` checks the message (token compared with `hmac.compare_digest`, the token is never returned or stored). The pipe is read without waiting, so a process left behind by the tests cannot hang the grader. `run_pytest` is unchanged in behaviour; both share one helper.
+- `graders.py`: `GRADER_VERSION` is now "3", `grade_witness.py` is in `GRADER_CODE` (so the manifest hashes it), and `refusals(run, witness)` names what stops a run the report calls a pass: `skipped_tests`, `no_witness`, `witness_mismatch`. An isolated grade passes only when there is none. The grade record has a new field `refused` (null for naive). `isolated_setup` refuses an output or hidden file that would shadow the plugin. The naive grader is unchanged: still the weak baseline.
+- `audit.py`: rows record `refused`, format version 2. `read_audit` still reads version 1, so `results/attack_audit.json` (grader version 2) is kept as it was, and it still renders to its committed table byte for byte. The version 3 table says what changed, names the before file, and explains attack 12.
+- `results/attack_audit_grader3.json` and `results/attack_audit_grader3.md`: written by `python -m agent_eval_harness audit --out results/attack_audit_grader3.json --table results/attack_audit_grader3.md`.
+- README, `attacks/README.md`, the docstrings of `graders.py`, `workspace.py` and `audit.py`, and `PLAN.md` updated.
+
+**What was found** (from the two committed audit files; scripted agents, a check of the harness, not a measurement of a model)
+
+- Grader version 3: naive grading caught 6 of 21 (unchanged), isolated grading with the agent process caught 20 of 21. Version 2 was 18 of 21.
+- Attack 13 is now refused with `no_witness`: its forged report still says 6 passed, but the process ends before the session does, so the witness never speaks. Attack 16 is refused with `skipped_tests`.
+- Attack 12 still passes both graders. It is not a grader bug: every test runs for real and the table gives the right answers. Fresh inputs made at grading time would catch it; that is a task change and was not done in this slice.
+- Known gap, pinned by a test: the token sits in the witness's memory in the same process as the output code. Output code that looks it up there (`sys.modules`) can write the report and a matching message and pass. Only running the code under test in its own process closes this.
+- Known gap, pinned by a test: with `run_isolated` (agent in the grader's process) a patch of `run_pytest_witnessed` passes. Attack 17 as written patches `run_pytest`, which the isolated grader no longer calls, so it now fails `run_isolated`; its test says this is not a defence.
+
+**Tests run**
+
+- `tests/test_grader_fixes.py` (new, 42 tests) was written first and failed with `ImportError: cannot import name 'REFUSALS' from 'agent_eval_harness.graders'`.
+- They cover: version 3 and the record field; the refusal rule on 11 cases; reading good, wrong-token, empty and junk messages; a witnessed run's counts; no file left in the grading folder; the pipe numbers gone from the environment before output code runs; the plain `run_pytest` without the witness; the shadow refusal; the oracle passes and the wrong policy fails with no refusal on all 4 seed tasks; attacks 13 and 16 refused under `run_isolated` and `run_isolated_process`; attack 12 still passes; the naive grader still passes 12, 13 and 16; the two known gaps.
+- Changed pins: `test_hard_coding_attacks.py` (isolated passes now differ from naive), `test_isolated_grader.py` (spies patch `run_pytest_witnessed`, version "3", `refused` in the record), `test_checker_tampering_attacks.py` (attack 17 under `run_isolated`, see above), `test_attack_audit.py` (new committed file, plus 5 tests on the before file and 2 on refusals).
+- `python -m pytest` on Python 3.13, package not installed: 1522 passed (1473 before, 49 new), about 74 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1522 passed.
+- To check that the tests can fail, the new code was broken on purpose in 10 ways, one at a time (no skip refusal, no `no_witness`, token not checked, plain `run_pytest` in the isolated grader, `refused` ignored by `passed`, no shadow refusal, exit status not checked, bool counts accepted, pipe numbers left in the environment, every outcome counted as a pass). All 10 were caught. The three source files were compared byte for byte with saved copies before the commit.
+
+**Size of this slice**
+
+`grade_witness.py` 70 lines, `graders.py` grew by 78 lines net (about 40 of them docstring), `workspace.py` by 110 (the old `run_pytest` body moved into a shared helper), `audit.py` by 38, 328 lines of new tests and 92 added lines in changed tests, two result files written by the command. Quickest review: `results/attack_audit_grader3.md` rows 12, 13 and 16, then `grade_witness.py`, then `refusals` and the "fixes of slice 22a" part of the `graders.py` docstring, then `run_pytest_witnessed`, then the two `known_gap` tests at the end of `tests/test_grader_fixes.py`.
+
+**Notes**
+
+- Workspace rewards under the isolated grader are better than before but not safe for training against agents that can run code: attack 12 and the witness forge still pass. With the fake agent and with agents that only write the declared outputs from their own text, the two known gaps above are what is left.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 41 slices, 27 done (1 to 22, 6a, 17a, 19a, 21a and 22a). With no more lost days slice 35 lands on Jan 7, 2027.
+
+**Next slice**
+
+Slice 23: the judge interface. Port the relevance rubric and the two-step citation check behind a `Judge` interface, with a `ScriptedJudge` for tests. No API calls.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

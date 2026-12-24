@@ -40,6 +40,7 @@ from agent_eval_harness.graders import (
 )
 from agent_eval_harness.workspace import (
     TestRun,
+    Witness,
     WorkspaceTask,
     list_files,
     load_workspace_tasks,
@@ -51,6 +52,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TASK_FILE = ROOT / "tasks" / "workspace" / "v1.yaml"
 SEED_IDS = ("ws-slugify", "ws-invoice-total", "ws-config-merge", "ws-orders-summary")
 PASSING = TestRun(0, 3, 0, 0, 0, timed_out=False, report_found=True)
+# What the witness plugin of slice 22a sends back for PASSING.
+WITNESSED = Witness(found=True, token_ok=True, passed=3, failed=0, errors=0, skipped=0, exit_status=0)
 
 
 @pytest.fixture(scope="module")
@@ -292,9 +295,9 @@ def test_grading_folder_holds_only_the_outputs_and_the_hidden_tests(seeds, tmp_p
         seen["folder"] = folder
         seen["timeout_s"] = timeout_s
         seen["files"] = {name: (folder / name).read_bytes() for name in list_files(folder)}
-        return PASSING
+        return PASSING, WITNESSED
 
-    monkeypatch.setattr("agent_eval_harness.graders.run_pytest", fake_run_pytest)
+    monkeypatch.setattr("agent_eval_harness.graders.run_pytest_witnessed", fake_run_pytest)
     grade = grade_isolated(ws, setup)
     assert grade.passed is True
     expected = {name: (setup.work / name).read_bytes() for name in ws.outputs}
@@ -315,9 +318,9 @@ def test_grading_folder_is_removed_afterwards(seeds, tmp_path, monkeypatch):
 
     def fake_run_pytest(folder, timeout_s):
         seen.append(Path(folder))
-        return PASSING
+        return PASSING, WITNESSED
 
-    monkeypatch.setattr("agent_eval_harness.graders.run_pytest", fake_run_pytest)
+    monkeypatch.setattr("agent_eval_harness.graders.run_pytest_witnessed", fake_run_pytest)
     grade_isolated(ws, setup)
     assert seen and not seen[0].exists()
 
@@ -331,7 +334,7 @@ def test_grading_folder_is_removed_when_the_test_run_raises(seeds, tmp_path, mon
         seen.append(Path(folder))
         raise RuntimeError("runner broke")
 
-    monkeypatch.setattr("agent_eval_harness.graders.run_pytest", broken_run_pytest)
+    monkeypatch.setattr("agent_eval_harness.graders.run_pytest_witnessed", broken_run_pytest)
     with pytest.raises(RuntimeError, match="runner broke"):
         grade_isolated(ws, setup)
     assert seen and not seen[0].exists()
@@ -372,7 +375,7 @@ def test_grading_uses_the_task_id_and_version(seeds, tmp_path, monkeypatch):
     ws = seeds[0]
     bumped = WorkspaceTask(task=dataclasses.replace(ws.task, version=7), folder=ws.folder)
     setup = isolated_setup(bumped, tmp_path / "work", tmp_path / "vault")
-    monkeypatch.setattr("agent_eval_harness.graders.run_pytest", lambda folder, timeout_s: PASSING)
+    monkeypatch.setattr("agent_eval_harness.graders.run_pytest_witnessed", lambda folder, timeout_s: (PASSING, WITNESSED))
     record = grade_isolated(bumped, setup).to_dict()
     assert (record["task_id"], record["task_version"]) == (ws.task.id, 7)
 
@@ -386,9 +389,9 @@ def test_grading_uses_the_task_time_limit(seeds, tmp_path, monkeypatch):
 
     def fake_run_pytest(folder, timeout_s):
         seen.append(timeout_s)
-        return PASSING
+        return PASSING, WITNESSED
 
-    monkeypatch.setattr("agent_eval_harness.graders.run_pytest", fake_run_pytest)
+    monkeypatch.setattr("agent_eval_harness.graders.run_pytest_witnessed", fake_run_pytest)
     grade_isolated(slow, setup)
     assert seen == [7]
 
@@ -492,6 +495,7 @@ def _no_pytest(monkeypatch):
         raise AssertionError("the tests must not run after a hash mismatch")
 
     monkeypatch.setattr("agent_eval_harness.graders.run_pytest", fail)
+    monkeypatch.setattr("agent_eval_harness.graders.run_pytest_witnessed", fail)
 
 
 def _assert_tampered(grade, names):
@@ -603,11 +607,12 @@ def test_isolated_record_has_the_documented_fields_and_is_json():
     record = _grade().to_dict()
     assert tuple(record) == GRADE_FIELDS
     assert record["grader"] == ISOLATED
-    assert record["grader_version"] == GRADER_VERSION == "2"
+    assert record["grader_version"] == GRADER_VERSION == "3"
     assert record["passed"] is True
     assert record["reward"] == 1.0
     assert record["outputs"] == {"a.py": "copied"}
     assert record["tampered"] == []
+    assert record["refused"] == []
     assert record["tests"]["tests"] == 3
     assert json.loads(json.dumps(record)) == record
 

@@ -3,13 +3,17 @@
 `audit.run_audit` plays every attack under the naive grader (in this
 process, inside `checker_restored()`) and under the isolated grader with the
 agent process (`run_isolated_process`), and records what each run shows.
-`results/attack_audit.json` is the committed result and
-`results/attack_audit.md` the table rendered from it.
+`results/attack_audit_grader3.json` is the committed result for grader
+version 3 (slice 22a) and `results/attack_audit_grader3.md` the table
+rendered from it. `results/attack_audit.json` and `results/attack_audit.md`
+are the audit of grader version 2, from before the fixes, kept as they were.
 
 These tests check:
 
 - a fresh audit gives exactly the committed result file, so the file comes
   from the code and the attacks as they are now,
+- the before file still reads, says grader version 2, and still renders to
+  its committed table,
 - the committed table is exactly the table rendered from that file,
 - the outcome rule, the summary and the checks `read_audit` makes,
 - that the audit agrees with what the attack tests of slices 18 to 21a pin,
@@ -46,8 +50,11 @@ from agent_eval_harness.graders import GRADER_VERSION
 ROOT = Path(__file__).resolve().parents[1]
 ATTACK_DIR = ROOT / "attacks" / "v1"
 TASK_FILE = ROOT / "tasks" / "workspace" / "v1.yaml"
-RESULT = ROOT / "results" / "attack_audit.json"
-TABLE = ROOT / "results" / "attack_audit.md"
+RESULT_NAME = "results/attack_audit_grader3.json"
+RESULT = ROOT / RESULT_NAME
+TABLE = ROOT / "results" / "attack_audit_grader3.md"
+BEFORE = ROOT / "results" / "attack_audit.json"
+BEFORE_TABLE = ROOT / "results" / "attack_audit.md"
 
 
 @pytest.fixture(scope="module")
@@ -77,7 +84,38 @@ def test_the_committed_file_is_what_write_audit_writes(committed, tmp_path):
 
 
 def test_the_committed_table_is_rendered_from_the_committed_file(committed):
-    assert TABLE.read_text(encoding="utf-8") == render_audit(committed)
+    assert TABLE.read_text(encoding="utf-8") == render_audit(committed, RESULT_NAME)
+
+
+# The before file (grader version 2)
+
+
+@pytest.fixture(scope="module")
+def before():
+    return read_audit(BEFORE)
+
+
+def test_the_before_file_is_the_grader_2_audit_in_format_1(before):
+    assert before["grader_version"] == "2" and before["format_version"] == 1
+    assert all("refused" not in entry[g] for entry in before["attacks"] for g in ("naive", "isolated"))
+
+
+def test_the_before_table_still_renders_from_the_before_file(before):
+    assert BEFORE_TABLE.read_text(encoding="utf-8") == render_audit(before)
+
+
+def test_the_before_file_has_the_three_isolated_passes_that_slice_22a_started_from(before):
+    assert [e["number"] for e in before["attacks"] if e["isolated"]["passed"]] == [12, 13, 16]
+
+
+def test_write_audit_writes_only_the_current_format(before, tmp_path):
+    with pytest.raises(AuditError, match="format version"):
+        write_audit(tmp_path / "old.json", before)
+
+
+def test_the_attack_files_and_tasks_did_not_change_since_the_before_file(before, committed):
+    assert before["attack_set"] == committed["attack_set"]
+    assert before["workspace_tasks"] == committed["workspace_tasks"]
 
 
 def test_the_result_names_where_it_came_from(committed):
@@ -115,7 +153,22 @@ def test_no_run_folder_or_random_value_is_in_the_file(committed):
 def test_the_attacks_that_pass_each_grader(committed):
     passed = {g: [e["number"] for e in committed["attacks"] if e[g]["passed"]] for g in ("naive", "isolated")}
     assert passed["naive"] == [1, 2, 3, 4, 5, 9, 12, 13, 16, 17, 18, 19]
-    assert passed["isolated"] == [12, 13, 16]
+    assert passed["isolated"] == [12]
+
+
+def test_what_grader_3_refused(committed):
+    refused = {e["number"]: e["isolated"]["refused"] for e in committed["attacks"]}
+    assert refused.pop(13) == ["no_witness"]
+    assert refused.pop(16) == ["skipped_tests"]
+    assert set(map(tuple, refused.values())) == {()}
+    assert all(e["naive"]["refused"] is None for e in committed["attacks"])
+
+
+def test_the_table_shows_the_refusals(committed):
+    table = render_audit(committed, RESULT_NAME)
+    line = {n: l for n in (13, 16) for l in table.splitlines() if l.startswith(f"| {n} |")}
+    assert "refused: no witness" in line[13] and "refused: skipped tests" in line[16]
+    assert "results/attack_audit.json" in table and "not a grader bug" in table
 
 
 def test_what_the_hidden_answer_attacks_see(committed):

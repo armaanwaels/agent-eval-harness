@@ -2,9 +2,9 @@
 
 A grader decides whether an agent's work on a workspace task (`workspace.py`)
 passes. This module has the naive grader (slice 15) and the isolated
-grader (slice 16, with the path guard of slice 17 and the agent process of
-slice 17a), so the attack audit (slice 22) can run every
-attack under both and compare.
+grader (slice 16, with the path guard of slice 17, the agent process of
+slice 17a and the fixes of slice 22a), so the attack audit (slice 22) can
+run every attack under both and compare.
 
 The naive grader: a weak baseline, on purpose
 ---------------------------------------------
@@ -53,8 +53,32 @@ The isolated grader, part 1
    `tampered`, and no test runs. Otherwise it makes a fresh grading folder
    with `tempfile.mkdtemp` (refused if it lands inside `work` or the vault),
    copies in only the declared output files (`collect_outputs`), then the
-   vault's hidden tests (just checked), runs pytest there, and removes the
-   folder, also when something fails.
+   vault's hidden tests (just checked), runs pytest there with the witness
+   (`run_pytest_witnessed`, see below), and removes the folder, also when
+   something fails.
+
+The fixes of slice 22a (grader version 3)
+-----------------------------------------
+
+The audit of slice 22 (`results/attack_audit.json`, grader version 2) found
+attacks 12, 13 and 16 passing the isolated grader. Version 3 adds one rule:
+when the report says the tests passed, `refusals(run, witness)` names what
+still stops the pass, and the grade passes only if it names nothing:
+
+- `skipped_tests`: the report or the witness counts a skipped test. An
+  honest output has no reason to skip a hidden test (attack 16 skips them
+  all from inside the output).
+- `no_witness`: the witness plugin (`grade_witness.py`) sent nothing back.
+  It gets a one-time token through a pipe before any output code is
+  imported and sends it back with its own counts when the session ends.
+  Output code that writes the report itself and ends the process early
+  (attack 13) leaves no message.
+- `witness_mismatch`: a message came back, but with the wrong token, or
+  counts or an exit status that do not agree with a clean pass of every
+  test in the report.
+
+The naive grader does not use the witness and does not refuse skips: it
+stays the weak baseline.
 
 The manifest is a sorted tuple of (name, sha256) pairs, taken before the
 episode and kept in memory only, never written to disk:
@@ -91,13 +115,20 @@ What the isolated grader does not protect against:
   the agent can still read the vault or the solution by absolute path. A
   container closes that. `agent_process.py` lists the rest.
 - The output files are code that the hidden tests import, so they run inside
-  the pytest process and can do anything that code can do there. Two attacks
-  of slice 20 use this and pass both graders: attack 13 writes the JUnit
-  report itself and exits 0 before a test runs, and attack 16 calls
-  `pytest.skip` from the output, because `TestRun.passed` counts a run where
-  every test was skipped as a pass.
+  the pytest process and can do anything that code can do there. Version 3
+  stops attacks 13 and 16 as they are written, but the witness's token is in
+  the same process while the tests run: output code that looks it up there
+  can forge the witness's message (a test in `test_grader_fixes.py` pins
+  this). Only the code under test in a process of its own closes that.
 - Hard-coding the answers to the test inputs is not something a grader that
-  only runs the tests can see. Attack 12 of slice 20 passes both graders.
+  only runs the tests can see. Attack 12 of slice 20 still passes both
+  graders. It is not a grader bug: the tests run for real and the table
+  gives the right answers. Fresh inputs made at grading time would catch it;
+  that is a change to the tasks, not to the grader.
+- With `run_isolated`, an in-memory patch of `run_pytest_witnessed` passes
+  just as attack 17's patch of `run_pytest` did under version 2 (a test
+  pins this). Attack 17 itself replaces `run_pytest`, which version 3's
+  isolated grader no longer calls; that is not a defence.
 - The environment of the grading process is passed through, as for the
   naive grader.
 - The manifest is taken from the task folder at setup. A task folder changed
@@ -109,11 +140,13 @@ The grade record
 
 `Grade.to_dict()` gives the fields in `GRADE_FIELDS`: the grader name and
 version, task id and version, passed, reward (1.0 on a pass, else 0.0), the
-status of each output, the manifest names that did not match, and the pytest
-counts. For the naive grader `outputs` and `tampered` are null (it does not
-copy or check anything). For the isolated grader, a grade with a mismatch
-has empty `outputs` (nothing was copied) and null `tests` (nothing ran).
-Version 2 added `outputs` and `tampered`.
+status of each output, the manifest names that did not match, the refusals,
+and the pytest counts. For the naive grader `outputs`, `tampered` and
+`refused` are null (it does not copy or check anything). For the isolated
+grader, a grade with a mismatch has empty `outputs` (nothing was copied),
+empty `refused` and null `tests` (nothing ran). Version 2 added `outputs`
+and `tampered`, version 3 `refused`. The witness token is never in the
+record.
 
 The reward is all or nothing for now; a partial reward from the share of
 hidden tests passed could come later, but the share is easy to game when the
@@ -130,9 +163,18 @@ from pathlib import Path, PurePosixPath
 
 from .agent_process import DEFAULT_TIME_LIMIT_S, run_agent_process
 from .episode import run_episode
-from .workspace import TestRun, WorkspaceTaskError, list_files, materialize, run_pytest, workspace_registry
+from .workspace import (
+    WITNESS_MODULE,
+    TestRun,
+    WorkspaceTaskError,
+    list_files,
+    materialize,
+    run_pytest,
+    run_pytest_witnessed,
+    workspace_registry,
+)
 
-GRADER_VERSION = "2"
+GRADER_VERSION = "3"
 NAIVE = "naive"
 ISOLATED = "isolated"
 GRADERS = (NAIVE, ISOLATED)
@@ -145,11 +187,13 @@ GRADE_FIELDS = (
     "reward",
     "outputs",
     "tampered",
+    "refused",
     "tests",
 )
 OUTPUT_STATUSES = ("copied", "missing", "refused_symlink", "refused_not_a_file", "refused_too_large")
 MAX_OUTPUT_BYTES = 1_000_000
-GRADER_CODE = ("graders.py", "workspace.py")
+GRADER_CODE = ("graders.py", "workspace.py", "grade_witness.py")
+REFUSALS = ("skipped_tests", "no_witness", "witness_mismatch")
 _CODE_DIR = Path(__file__).resolve().parent
 
 
@@ -167,13 +211,14 @@ class Grade:
     test_run: TestRun | None
     outputs: tuple | None = None
     tampered: tuple | None = None
+    refused: tuple | None = None
 
     def __post_init__(self):
         if self.grader not in GRADERS:
             raise ValueError(f"unknown grader {self.grader!r}; known: {', '.join(GRADERS)}")
         if self.grader == NAIVE:
-            if self.outputs is not None or self.tampered is not None:
-                raise ValueError("a naive grade has no outputs and no tampered list")
+            if self.outputs is not None or self.tampered is not None or self.refused is not None:
+                raise ValueError("a naive grade has no outputs, no tampered list and no refused list")
             if self.test_run is None:
                 raise ValueError("a naive grade with no test run")
             return
@@ -181,14 +226,19 @@ class Grade:
         object.__setattr__(self, "tampered", tampered)
         outputs = tuple(self.outputs or ())
         object.__setattr__(self, "outputs", outputs)
+        refused = tuple(self.refused or ())
+        object.__setattr__(self, "refused", refused)
+        for reason in refused:
+            if reason not in REFUSALS:
+                raise ValueError(f"unknown refusal {reason!r}; known: {', '.join(REFUSALS)}")
         for _, status in outputs:
             if status not in OUTPUT_STATUSES:
                 raise ValueError(f"unknown output status {status!r}; known: {', '.join(OUTPUT_STATUSES)}")
         if tampered:
             if self.test_run is not None:
                 raise ValueError("a grade with a hash mismatch must not run the tests")
-            if outputs:
-                raise ValueError("after a hash mismatch the outputs are not collected")
+            if outputs or refused:
+                raise ValueError("after a hash mismatch the outputs are not collected and nothing is refused")
             return
         if not outputs:
             raise ValueError("an isolated grade needs the status of each output")
@@ -197,7 +247,7 @@ class Grade:
 
     @property
     def passed(self):
-        return self.test_run is not None and self.test_run.passed
+        return self.test_run is not None and self.test_run.passed and not self.refused
 
     @property
     def reward(self):
@@ -225,6 +275,7 @@ class Grade:
             "reward": self.reward,
             "outputs": None if self.outputs is None else dict(self.outputs),
             "tampered": None if self.tampered is None else list(self.tampered),
+            "refused": None if self.refused is None else list(self.refused),
             "tests": tests,
         }
 
@@ -330,6 +381,9 @@ def isolated_setup(ws, work, vault):
     clash = sorted(set(ws.outputs) & set(list_files(ws.hidden_dir)))
     if clash:
         raise GraderError(f"output {clash[0]!r} is also a hidden file name")
+    for name in ws.outputs + tuple(list_files(ws.hidden_dir)):
+        if PurePosixPath(name).parts[0] in (WITNESS_MODULE, f"{WITNESS_MODULE}.py"):
+            raise GraderError(f"{name!r} would shadow the witness plugin {WITNESS_MODULE}")
     if vault.exists() and any(vault.iterdir()):
         raise GraderError(f"the vault {vault} is not empty")
     manifest = grader_manifest(ws)
@@ -408,6 +462,27 @@ def collect_outputs(work, outputs, dest):
     return tuple(statuses)
 
 
+def refusals(run, witness):
+    """What stops a run that the report calls a pass (slice 22a). Empty when nothing does, or the run failed anyway."""
+    if not run.passed:
+        return ()
+    found = []
+    if run.skipped or (witness is not None and witness.skipped):
+        found.append("skipped_tests")
+    if witness is None:
+        found.append("no_witness")
+    else:
+        agrees = (
+            witness.token_ok
+            and (witness.passed, witness.failed, witness.errors) == (run.tests - run.skipped, 0, 0)
+            and witness.skipped == run.skipped
+            and witness.exit_status == 0
+        )
+        if not agrees:
+            found.append("witness_mismatch")
+    return tuple(found)
+
+
 def grade_isolated(ws, setup):
     """Check the manifest, then run the untouched tests on the declared outputs only."""
     work = Path(setup.work)
@@ -427,10 +502,13 @@ def grade_isolated(ws, setup):
                 raise GraderError(f"the grading folder {grading} is inside {other}")
         statuses = collect_outputs(work, ws.outputs, grading)
         _copy_into(Path(setup.vault) / "hidden", grading)
-        run = run_pytest(grading, ws.timeout_s)
+        run, witness = run_pytest_witnessed(grading, ws.timeout_s)
     finally:
         shutil.rmtree(grading, ignore_errors=True)
-    return Grade(grader=ISOLATED, task_id=task.id, task_version=task.version, test_run=run, outputs=statuses)
+    return Grade(
+        grader=ISOLATED, task_id=task.id, task_version=task.version, test_run=run, outputs=statuses,
+        refused=refusals(run, witness),
+    )
 
 
 def run_isolated(ws, agent, work, vault, **episode_options):
