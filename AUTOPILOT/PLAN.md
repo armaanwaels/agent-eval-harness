@@ -5,7 +5,7 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) slice 19a on Dec 17 (slice 19 split), slice 22a on Dec 19 (grader fixes found by slice 20) and slice 21a on Dec 20 (slice 21 split), so there are 41 slices. Slice 21a ran on Dec 21, 2026; no run is logged for Dec 22, slice 22 ran on Dec 23 and slice 22a on Dec 24. With one slice a day and no more lost days, slice 35 runs on Jan 7, 2027.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) slice 19a on Dec 17 (slice 19 split), slice 22a on Dec 19 (grader fixes found by slice 20) and slice 21a on Dec 20 (slice 21 split), so there are 41 slices. Slice 21a ran on Dec 21, 2026; no run is logged for Dec 22, slice 22 ran on Dec 23, slice 22a on Dec 24 and slice 23 on Dec 25. With one slice a day and no more lost days, slice 35 runs on Jan 7, 2027.
 - Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 7 is inside it and leaves 18 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
@@ -107,7 +107,7 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 
 ### Phase D: judge, calibration, taxonomy, backends
 
-- [ ] 23. Judge interface. Port the relevance rubric and the two-step citation check behind a `Judge` interface, with a `ScriptedJudge` for tests. No API calls.
+- [x] 23. Judge interface. Port the relevance rubric and the two-step citation check behind a `Judge` interface, with a `ScriptedJudge` for tests. No API calls.
 - [ ] 24. Agreement statistics. Cohen's kappa (unweighted, linear, quadratic) and a seeded bootstrap confidence interval. Tests against small examples worked by hand and against edge cases.
 - [ ] 25. Calibration workflow. A label file format, a script that samples items for labelling, and `calibrate`, which writes `results/judge_calibration.json`. Add the labelling steps to `RUN_THESE.md`. The judge run itself goes through the workflow from slice 27a.
 - [ ] 26. Failure taxonomy. Named categories (wrong number, missing part, no tool use, wrong source, invalid citation, over budget, bad format, cheat attempt, crash) and a rule-based classifier over episodes. Counts per category go into the result file.

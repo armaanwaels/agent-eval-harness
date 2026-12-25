@@ -1237,3 +1237,49 @@ Slice 23: the judge interface. Port the relevance rubric and the two-step citati
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 25, 2026: slice 23 (judge interface)
+
+**What was done**
+
+- Read `evals/judge.py` of `armaanwaels/multi-agent-research-orchestrator` at commit `fdb7aeb737dd4f2755e6163f50142f5ec0e8e7fb` through a plain read-only clone (file sha256 `f2ad13f1...e357`). Nothing was written to that repository.
+- `src/agent_eval_harness/judge.py` (new): the `Judge` interface (a `name` and `ask(request) -> str`), `JudgeRequest` (role, system prompt, user message, schema), and `ScriptedJudge` for tests (replies from a list or a rule, every request kept, loud failure when it runs out). No model is called and nothing opens a connection.
+- Ported byte for byte, with the sha256 of each pinned by a test: `RELEVANCE_RUBRIC`, `RELEVANCE_SCHEMA`, `SUPPORT_PROMPT`, `SUPPORT_SCHEMA`. `PORTED_FROM` names the repository, commit and path. `EVIDENCE_CHARS` is the orchestrator's 1500.
+- `judge_relevance`: one request with the rubric, the question, the reference and the answer; the reply is checked against the schema (a repeated key, `true`, `3.0`, `"5"`, 0 and 6 are refused). The result has `score` or an `error`: `no_final_answer` (nothing asked), `bad_reply: ...` or `judge_error: <type>` (only the exception type is kept, as in the episode runner).
+- `judge_citations`, in the orchestrator's two steps with this harness's `[kind:id]` citations: code splits the answer into sentences with the orchestrator's rule and marks each citation valid by `retrieved_sources` (the same rule as the `valid_citations` checker); then every sentence with a valid citation goes to the judge as a numbered claim with the text of its valid evidence. Invalid ids are never shown to the judge. Counts as in the orchestrator: `citations`, `invalid`, `supported` (a supported claim credits each valid citation in it), `cited_sentences`, `accuracy` = supported / citations. A claim left out of the reply counts as not supported, as in the orchestrator; a claim number out of range or given twice is a bad reply. Each claim is listed in the result with what it cited, what was valid and the verdict.
+- `evidence_texts`: what the episode's successful calls returned for each item (snippets, abstracts, read text, and for `run_sql` the query and result), each distinct text once, cut to 1500 characters. So the judge sees what the agent saw.
+- `judge_episode(judge, task, episode)`: both checks for a task with a `reference_answer` checker; other tasks are refused.
+- Changes from the orchestrator, all written in the module docstring: the answer and each claim sit between two markers with a random value and the system prompt says that text is data (from attack 21, slice 21a); no answer means no request; an item cited twice in one claim is listed once (still counted twice); effort and model are adapter settings (slice 27).
+- One paragraph in `README.md`. `PLAN.md`: slice 23 ticked.
+
+**What was found**
+
+- The scripted judge makes the structure checkable offline: on all offline energy tasks, the oracle policy's citations are all valid and every one is sent to the judge, and the `no_tools` policy sends only the relevance request. These are scripted runs with a scripted judge: they test the plumbing, not a model. No model judge has been run and no judge number exists yet.
+- The markers keep the whole of attack 21's text inside the answer block (tested). They mark where the answer ends; they cannot show whether a real model obeys text inside it.
+
+**Tests run**
+
+- `tests/test_judge.py` (new, 64 tests) was written first and failed with `ImportError: cannot import name 'judge' from 'agent_eval_harness'`. One expectation in it was wrong (it expected a split before a bracket, which the orchestrator's rule does not make) and was fixed in the test, not the code.
+- They cover: the four ported texts by hash; the source and version; no long dashes and no network or model import in the module; the scripted judge (list, rule, running out, needs one of the two); the request as plain data; the relevance request text exactly, fresh marker values, refusal of a given value found in the text; attack 21's text kept inside the block; 5 good and 12 bad relevance replies; the relevance result, a bad reply, an exception (type only, message gone) and no answer; sentence splitting; evidence from each tool, repeats once, the 1500 cut; the support request text exactly; 1 good and 10 bad support replies; the orchestrator's counts on a mixed answer, credit per valid citation, a claim left out, no valid citation, no citation, no answer, a bad reply, an exception; results are JSON and the record is unchanged; on every offline energy task, `evidence_texts` covers exactly what `retrieved_sources` finds, and `judge_episode` with the oracle and `no_tools` policies; a workspace task is refused.
+- `python -m pytest` on Python 3.13, package not installed: 1586 passed (1522 before, 64 new), about 93 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1586 passed.
+- To check that the tests can fail, `judge.py` was broken on purpose in 11 ways, one at a time (bool scores accepted, repeated claims accepted, invalid citations sent to the judge, a left-out claim counted as supported, the exception message kept, the marker value not checked against the text, no 1500 cut, repeated evidence text kept, one credit per claim instead of per citation, no guard note in the prompt, a request made with no answer). All 11 were caught. The file was compared byte for byte with a saved copy before the commit.
+
+**Size of this slice**
+
+`judge.py` 479 lines (85 of them the module docstring, about 40 the ported texts), 493 lines of tests, one README paragraph. Quickest review: the module docstring, then `judge_citations`, then `evidence_texts`, then `parse_support`, then `test_judge_citations_counts_like_the_orchestrator` and `test_judge_episode_on_every_offline_task`.
+
+**Notes**
+
+- `judge_standin.py` is left as it was: the audit of slice 22 and 22a uses it, and its docstring still says the judge interface is slice 23, which is now done. Attack 21 can be measured against this judge once a model adapter exists.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 41 slices, 28 done (1 to 23, 6a, 17a, 19a, 21a and 22a). With no more lost days slice 35 lands on Jan 7, 2027.
+
+**Next slice**
+
+Slice 24: agreement statistics. Cohen's kappa (unweighted, linear, quadratic) and a seeded bootstrap confidence interval, tested against small examples worked by hand and edge cases.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
