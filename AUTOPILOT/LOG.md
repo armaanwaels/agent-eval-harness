@@ -1283,3 +1283,49 @@ Slice 24: agreement statistics. Cohen's kappa (unweighted, linear, quadratic) an
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 26, 2026: slice 24 (agreement statistics)
+
+**What was done**
+
+- `src/agent_eval_harness/stats.py` (new, standard library only, reads and writes no files):
+  - `cohen_kappa` and `cohen_kappa_fraction`: unweighted, linear (`|i - j|`) and quadratic (`(i - j) ** 2`) Cohen's kappa as `1 - n * sum(w * o) / sum(w * r * c)`, kept exact with `Fraction`. Returns None when kappa is undefined, which is exactly when both raters give every item one and the same label (a single item included).
+  - Weighted kappa needs `categories` in scale order; the distance between two labels is the distance between their positions in that list, so a score nobody gave still counts as a step. Inferring the scale from the labels seen is refused, because a missing middle value would change the distances. Unweighted kappa may leave `categories` out (labels in the order first seen).
+  - Refused: empty or unequal raters, a string or iterator in place of a list, an unknown weight, a repeated or empty category list, a label not in the list, and bool, None, NaN or unhashable labels.
+  - `confusion_matrix` (rows are rater a), `observed_agreement`, `percentile` (linear between sorted values, position `q * (m - 1)`).
+  - `paired_bootstrap(a, b, statistic, n_resamples=2000, confidence=0.95, seed=0)`: resamples items with pairs kept together, by a fixed rule written in the docstring (`random.Random(seed)`, then `randrange(n)` n times per resample). Percentile interval at `q = (1 - confidence) / 2` and `1 - q`. Undefined resamples are counted in `n_undefined` and left out; if none is defined, `low` and `high` are None.
+  - `bootstrap_kappa`: the bootstrap with kappa on the full category list in every resample, returned as plain data (statistic, weights, categories, item count, observed agreement, estimate, interval, settings, counts, `stats_version` "1") for the result file of slice 25.
+  - The docstring says what the interval does not account for: no bias correction (rough below about 30 items), leaving undefined resamples out pulls the interval up a little, items taken as independent.
+- One paragraph in `README.md`. `PLAN.md`: slice 24 ticked, dates line updated.
+
+**What was found**
+
+- Nothing was measured: no judge has been compared with human labels and no result file was written. The calibration workflow is slice 25.
+- Writing the tests showed one case where a wrong implementation cannot be seen: on a 3-point scale with the middle score missing from a resample, scoring on the labels drawn only rescales the weights, which cancel. The test for "full scale in every resample" uses a 4-point scale so the difference shows.
+
+**Tests run**
+
+- `tests/test_stats.py` (new, 83 tests) was written first and failed with `ImportError: cannot import name 'stats' from 'agent_eval_harness'`.
+- Hand-worked values, with the working in comments: two 2 by 2 tables (kappa 2/5 and 3/23) and a 3-category, 4-item example (unweighted 3/11, linear 1/2, quadratic 9/13). The same three were checked once against scikit-learn's `cohen_kappa_score` (0.2727, 0.5, 0.6923), and an ad hoc script compared all three weightings with scikit-learn on 8331 random cases with every category present: largest difference 3.3e-16. scikit-learn was installed only in this run's scratch environment; it is not a dependency and no test uses it.
+- Also covered: symmetry, perfect agreement 1, full swap -1, one constant rater 0, both constant on one label None, both constant on different labels 0, an unused category at the end, category order (ignored unweighted, reversal kept and a move changed for weighted), string scales, 14 bad inputs, inputs not changed; `percentile` values and bad q; the bootstrap draws rebuilt by hand from the documented rule, pairs kept together, same seed same result, other seed other interval, interval equals the percentile of the resample values, undefined resamples counted and skipped, all undefined, 10 bad settings, a statistic that returns text, a bool or NaN; the `bootstrap_kappa` record and defaults, the interval around 0.4 on the 50-item table, a narrower interval with ten times the items, undefined resamples on 3 items, and the full scale used in every resample; no long dashes and only standard library imports in the module.
+- `python -m pytest` on Python 3.13, package not installed: 1669 passed (1586 before, 83 new), about 88 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1669 passed.
+- To check that the tests can fail, `stats.py` was broken on purpose in 12 ways, one at a time (linear weights squared, bool labels accepted, undefined returned as 0, weighted scale inferred from labels, pairs broken in resampling, undefined resamples counted as 0, wrong interval q, no interpolation, unseeded generator, repeated categories accepted, scale taken from each resample's labels, NaN statistic accepted). All 12 were caught; the scale-from-resample one only after the 4-point test above was added. The first breakage script stopped early on an ambiguous pattern and left one change in the file; it was restored from the saved copy, and the file was compared byte for byte with that copy before the commit.
+
+**Size of this slice**
+
+`stats.py` 316 lines (about 75 of them the module docstring), 478 lines of tests, one README paragraph. Quickest review: the module docstring, then `_kappa`, then `paired_bootstrap`, then `test_three_category_example_by_hand`, `test_paired_bootstrap_follows_the_documented_draws` and the last test in the file.
+
+**Notes**
+
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 41 slices, 29 done (1 to 24, 6a, 17a, 19a, 21a and 22a). With no more lost days slice 35 lands on Jan 7, 2027.
+
+**Next slice**
+
+Slice 25: calibration workflow. A label file format, a script that samples items for labelling, and `calibrate`, which writes `results/judge_calibration.json`; the labelling steps go into `RUN_THESE.md`.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
