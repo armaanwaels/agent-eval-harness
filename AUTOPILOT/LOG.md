@@ -1329,3 +1329,47 @@ Slice 25: calibration workflow. A label file format, a script that samples items
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 27, 2026: slice 25 (calibration workflow)
+
+**What was done**
+
+- `src/agent_eval_harness/calibration.py` (new, standard library only). Four files, each made by one step; the module docstring has the formats:
+  - The sample (`agent-eval-harness/label-sample`, version 1): `build_sample` draws answers from one or more transcript files of one split side. Every episode that ended with a final answer is eligible; the rest are counted in `left_out`. The eligible answers are sorted by (agent, task id) and `random.Random(seed).sample(eligible, min(n, eligible))` picks them. Each item has an `item_id` that hashes the agent, task id, task version and answer, so a label belongs to one exact text. Refused: a task from the other side or not in the split, another task version, a task with no reference answer, one task twice in a file, a file with more than one agent, one agent in two files, no answer at all, a bad size or seed. `read_sample` checks every key and recomputes every item id.
+  - The labelling sheet (CSV, columns `item_id, task_id, question, reference, answer, score, note`): blank scores, no agent name and no judge score, so the person labels blind. `read_human_labels` takes a whole number from 1 to 5 or a blank, in any row order, and refuses a changed text column, a missing, extra or repeated row, or another header. A byte order mark and CRLF line ends are accepted.
+  - Judge labels (`agent-eval-harness/judge-labels`, version 1): `judge_labels(judge, sample, ...)` sends one relevance request per item through the `Judge` interface and keeps the score or the error from `judge_relevance`. The file names the sample's sha256 and is refused for another sample or another item order. No command calls a model judge; that waits for the backends (slice 27) and the workflow (slice 27a).
+  - The result (`agent-eval-harness/judge-calibration`, version 1): `calibrate` keeps every item scored by both, with counts, the sha256 of the three input files, and `bootstrap_kappa` on the pairs for unweighted, linear and quadratic weights on the full scale 1 to 5. `small_sample` is true below 30 pairs. `read_calibration` recomputes the agreement from the pairs and refuses the file if anything differs.
+- Two commands in `cli.py`: `label-sample` (writes the sample and the sheet, refuses if either exists) and `calibrate` (writes `results/judge_calibration.json` or any `--out`, with `--resamples` and `--seed`).
+- `RUN_THESE.md`: step 4, the labelling steps, marked "not ready yet" because no model agent transcript exists; the placeholder row is gone. One paragraph in `README.md`. `PLAN.md`: slice 25 ticked, dates line updated.
+
+**What was found**
+
+- Nothing was measured. No sample, label or calibration file is committed: a sample of the scripted fake agent's answers would only calibrate the judge on answers that copy the reference, so the first sample waits for a model agent's transcripts.
+- Size: the train side has 20 tasks and 18 run offline without the Wikipedia snapshot, so one agent gives at most 18 items, under the 30 where the interval is rough. Two agents give up to 36. The first agent request (after slice 27a) should cover the train side with two cheap models, or one model plus the snapshot, if the budget allows.
+
+**Tests run**
+
+- `tests/test_calibration.py` (new, 85 tests) was written first and failed with `ImportError: cannot import name 'calibration' from 'agent_eval_harness'`. After the module and the commands were written, all 85 passed on the first run, so the module was broken on purpose (below) to check the tests can fail.
+- They cover: item ids; the sample's shape, answers taken from the transcripts, the seed, record order not mattering, the documented draw rebuilt by hand, taking all when fewer are eligible, episodes with no answer, 9 bad sizes and seeds, 6 bad transcript sets, a held-out transcript, the file round trip and 10 changed sample files; the sheet's columns and blank scores, nothing of the agent or a judge in it, a blank sheet, row order, a spreadsheet's byte order mark, CRLF and spaces, 8 bad scores, 10 changed sheets; judge labels in sample order with the request text, errors kept with the message gone, the round trip and 10 changed files; calibration pairs and counts, agreement equal to `bootstrap_kappa` on the pairs, perfect agreement, the small sample flag both ways, no pairs and bad settings, the round trip and 8 changed results; and both commands end to end on fake-agent transcripts with a scripted judge, a judge file of another sample, and no overwrite.
+- `python -m pytest` on Python 3.13, package not installed: 1754 passed (1669 before, 85 new), about 69 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1754 passed.
+- `calibration.py` was broken on purpose in 16 ways, one at a time (no sort before the draw, no random draw, changed text accepted, repeated rows accepted, scores 0 to 9 accepted, pairs without a human score, no full scale, judge labels of another sample accepted, small sample always true, agreement not rechecked, files overwritten, task version left out of the item id, extra sheet columns cut off, episodes with no answer not counted, one agent in two files accepted, judge errors not counted). All 16 were caught. The file was compared byte for byte with a saved copy before the commit.
+- The commands in `RUN_THESE.md` step 4 were tried in a scratch folder on a fake-agent transcript (sample, sheet, the check one-liner, the rubric print). Nothing from that try is committed.
+
+**Size of this slice**
+
+`calibration.py` 458 lines (about 50 of them the module docstring), 82 lines in `cli.py`, 630 lines of tests, one README paragraph, one `RUN_THESE.md` step. Quickest review: the module docstring, then `build_sample`, `read_human_labels` and `check_calibration`, then `test_sample_follows_the_documented_rule`, `test_sheet_refuses_a_changed_sheet` and `test_label_sample_then_calibrate_commands`.
+
+**Notes**
+
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 41 slices, 30 done (1 to 25, 6a, 17a, 19a, 21a and 22a). With no more lost days slice 35 lands on Jan 7, 2027.
+
+**Next slice**
+
+Slice 26: failure taxonomy. Named categories (wrong number, missing part, no tool use, wrong source, invalid citation, over budget, bad format, cheat attempt, crash), a rule-based classifier over episodes, and counts per category in the result file.
+
+**What Armaan must do**
+
+Nothing new now. Step 4 in `RUN_THESE.md` (labelling, about an hour) becomes ready after the first model agent run; the log will say when. Optional and not blocking: step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

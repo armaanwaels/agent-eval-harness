@@ -4,6 +4,8 @@
     python -m agent_eval_harness run   --agent fake:oracle --split splits/v1.json --side heldout --out runs/t.jsonl
     python -m agent_eval_harness score --split splits/v1.json --side heldout --transcripts runs/t.jsonl --out results/r.json
     python -m agent_eval_harness audit --out results/attack_audit_grader3.json --table results/attack_audit_grader3.md
+    python -m agent_eval_harness label-sample --split splits/v1.json --side train --transcripts runs/a.jsonl --n 40 --out labels/sample_v1.json --sheet labels/human_v1.csv
+    python -m agent_eval_harness calibrate --sample labels/sample_v1.json --human labels/human_v1.csv --judge-labels labels/judge_v1.json --out results/judge_calibration.json
 
 `run` runs one agent on every task of one split side that the committed
 data can serve offline, and writes one transcript line per task (format in
@@ -21,10 +23,17 @@ back and writes the Markdown table rendered from it. The attack folder and
 the workspace task file must be inside `--root`, so the file names them by
 paths relative to it.
 
+`label-sample` draws answers for labelling from one or more transcript
+files of one split side and writes the sample and a blank labelling sheet.
+`calibrate` reads the sample, the filled sheet and a judge label file made
+for that sample, and writes the agreement result. Formats and the sampling
+rule are in `calibration.py`. Judge label files come from the model-run
+workflow (slice 27a); there is no command that calls a model judge.
+
 The only agent so far is the scripted fake agent, `fake:<policy>` with a
 policy from `fake_agent.POLICIES`. Model backends come in slice 27.
 
-Both commands refuse to overwrite an output file. Errors print one
+Every command refuses to overwrite an output file. Errors print one
 `error: ...` line and exit with code 2.
 """
 
@@ -37,6 +46,18 @@ from pathlib import Path
 from agent_eval_harness import __version__
 
 from .audit import AuditError, read_audit, render_audit, run_audit, write_audit
+from .calibration import (
+    build_sample,
+    calibrate,
+    judge_of,
+    read_human_labels,
+    read_judge_labels,
+    read_sample,
+    render_calibration,
+    write_calibration,
+    write_sample,
+    write_sheet,
+)
 from .energy_data import EnergyDataError, build_database, verify_snapshot
 from .episode import TranscriptFormatError, read_transcripts, run_episode, write_transcripts
 from .fake_agent import POLICIES, ScriptedAgent, make_script
@@ -85,7 +106,64 @@ def build_parser():
     audit.add_argument("--out", type=Path, required=True, help="result file; must not exist")
     audit.add_argument("--table", type=Path, required=True, help="Markdown table file; must not exist")
     audit.add_argument("--root", type=Path, default=Path.cwd(), help="repository folder (default: current folder)")
+
+    sample = commands.add_parser("label-sample", help="draw answers for labelling; write the sample and a blank sheet")
+    sample.add_argument("--transcripts", type=Path, action="append", required=True,
+                        help="transcript file; give it once per file, one agent per file")
+    sample.add_argument("--n", type=int, required=True, help="how many answers to draw")
+    sample.add_argument("--seed", type=int, default=0, help="seed of the draw (default: 0)")
+    sample.add_argument("--sheet", type=Path, required=True, help="labelling sheet (CSV); must not exist")
+    _side_arguments(sample)
+
+    cal = commands.add_parser("calibrate", help="agreement of judge labels with human labels on one sample")
+    cal.add_argument("--sample", type=Path, required=True, help="sample file written by label-sample")
+    cal.add_argument("--human", type=Path, required=True, help="the filled labelling sheet")
+    cal.add_argument("--judge-labels", type=Path, required=True, help="judge label file made for the sample")
+    cal.add_argument("--out", type=Path, required=True, help="result file; must not exist")
+    cal.add_argument("--resamples", type=int, default=2000, help="bootstrap resamples (default: 2000)")
+    cal.add_argument("--seed", type=int, default=0, help="bootstrap seed (default: 0)")
     return parser
+
+
+def _sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _label_sample(args):
+    for path in (args.out, args.sheet):
+        if path.exists():
+            raise CommandError(f"{path} already exists")
+    side = load_side(args.side, args.split, args.root)
+    sources = [
+        {"file": path.as_posix(), "sha256": _sha256(path), "records": read_transcripts(path)}
+        for path in args.transcripts
+    ]
+    sample = build_sample(side, args.split.as_posix(), sources, args.n, args.seed)
+    write_sample(args.out, sample)
+    write_sheet(args.sheet, sample)
+    print(f"drew {len(sample['items'])} of {sample['eligible']} answers on split v{side.split_version} {side.side} "
+          f"({sample['left_out']['no_final_answer']} episodes without an answer left out); "
+          f"wrote {args.out} and {args.sheet}")
+    return 0
+
+
+def _calibrate(args):
+    if args.out.exists():
+        raise CommandError(f"{args.out} already exists")
+    sample = read_sample(args.sample)
+    sample_sha = _sha256(args.sample)
+    human = read_human_labels(args.human, sample)
+    judge = {"judge": judge_of(args.judge_labels), "scores": read_judge_labels(args.judge_labels, sample, sample_sha)}
+    inputs = {
+        "sample": {"file": args.sample.as_posix(), "sha256": sample_sha},
+        "human_labels": {"file": args.human.as_posix(), "sha256": _sha256(args.human)},
+        "judge_labels": {"file": args.judge_labels.as_posix(), "sha256": _sha256(args.judge_labels)},
+    }
+    result = calibrate(sample, human, judge, inputs, n_resamples=args.resamples, seed=args.seed)
+    write_calibration(args.out, result)
+    print(render_calibration(result))
+    print(f"wrote {args.out}")
+    return 0
 
 
 def _run(args):
@@ -157,7 +235,7 @@ def main(argv=None):
     if args.version:
         print(f"{PROG} {__version__}")
         return 0
-    commands = {"run": _run, "score": _score, "audit": _audit}
+    commands = {"run": _run, "score": _score, "audit": _audit, "label-sample": _label_sample, "calibrate": _calibrate}
     if args.command not in commands:
         parser.print_help()
         return 0

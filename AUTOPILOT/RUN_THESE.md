@@ -76,13 +76,55 @@ docker run --rm --network none --read-only --tmpfs /tmp --user 1000:1000 aeh-tes
 
 Expected output: the last line says `passed` with no failures and no errors. No files are produced and there is nothing to commit. If anything fails, copy the last 30 lines of the output into `AUTOPILOT/NOTES.md` and commit that; the next run looks at it.
 
+### 4. Label a sample of answers by hand (added Dec 27, 2026, slice 25). Not ready yet
+
+Needs: about an hour, a spreadsheet program or a text editor, Python 3.11 or newer. No key, no network.
+
+Wait for this: the sample needs answers from a model agent, and none exist yet. The model-run workflow (slice 27a) will commit the first agent transcript file under `runs/`, and a daily run after that will commit `labels/sample_v1.json` and the blank sheet `labels/human_v1.csv` and say so in `LOG.md`. Start only when both files are on `autopilot`. If you want to make them yourself, this is the command the daily run will use (the transcript file name will be in the log):
+
+```
+python -m agent_eval_harness label-sample --split splits/v1.json --side train --transcripts runs/<agent transcript>.jsonl --n 40 --seed 0 --out labels/sample_v1.json --sheet labels/human_v1.csv
+```
+
+How many rows to expect: the train side has 20 tasks, and 18 of them run offline until the Wikipedia snapshot (step 1) is committed, so one agent's transcript file gives at most 18 answers. The daily run will draw from two agents' files when they exist, giving up to 36 rows. Below 30 scored rows the result is marked `small_sample`.
+
+Label blind: if a judge label file (`labels/judge_*.json`) is already on the branch, do not open it until you have finished.
+
+1. Print the rubric the judge uses, and keep it open while you label:
+
+   ```
+   git checkout autopilot
+   git pull
+   python -m pip install -e ".[test]"
+   python -c "from agent_eval_harness.judge import RELEVANCE_RUBRIC; print(RELEVANCE_RUBRIC)"
+   ```
+
+2. Open `labels/human_v1.csv`. For each row, read `question`, `reference` and `answer`, and write a whole number from 1 to 5 in `score`. Leave `score` blank to skip a row you cannot judge. `note` is for your own comments and is not read.
+3. Change nothing in the `item_id`, `task_id`, `question`, `reference` or `answer` columns, and do not add or delete rows. You may sort the rows. Save as CSV (UTF-8). A byte order mark and Windows line ends are fine.
+4. Check the sheet reads. This prints how many rows you scored, or one error line that names the row:
+
+   ```
+   python -c "from agent_eval_harness.calibration import read_sample, read_human_labels; s = read_sample('labels/sample_v1.json'); h = read_human_labels('labels/human_v1.csv', s); print(sum(v is not None for v in h.values()), 'of', len(h), 'scored')"
+   ```
+
+5. Commit:
+
+   ```
+   git add labels/human_v1.csv
+   git commit -m "Human relevance labels for labels/sample_v1.json"
+   git push origin autopilot
+   ```
+
+Expected file: `labels/human_v1.csv`, the same rows as before with `score` filled in. Nothing else changes.
+
+After that, nothing more is yours: the judge labels come from the model-run workflow, and a daily run runs `calibrate` and commits `results/judge_calibration.json`.
+
 ## Coming, with the slice that will add the exact commands
 
 Each entry below is a placeholder. It becomes a real entry, with commands and expected output files, when its slice is done. Do not run anything from this table.
 
 | Step | Needs | Added by slice | Output files it will produce |
 |---|---|---|---|
-| Label the same sample by hand | about an hour of your time | 25 | `labels/human_v1.csv` |
 | Fill in the price file | a dated price page for each backend | 27 | `config/prices.yaml` |
 | Enable the CI workflow if a run could not push it | GitHub web or your laptop | 32 | `.github/workflows/ci.yml` |
 | Baseline run of a small open model on the held-out split | GPU or a hosted endpoint | 34 | `results/heldout_before.jsonl` |
