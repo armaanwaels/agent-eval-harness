@@ -2,9 +2,22 @@
 
 A multi-turn agent evaluation harness that can also serve as a training reward, with a grader-attack audit.
 
-**Status: work in progress.** Daily work lands on the `autopilot` branch. The slice list is in `AUTOPILOT/PLAN.md` and the daily record is in `AUTOPILOT/LOG.md` on that branch. `main` holds reviewed work only.
+**Status: work in progress.** Built in daily slices by scheduled Claude agents that Armaan Waels set up and directs. New slices land on the `autopilot` branch first. The slice list is in `AUTOPILOT/PLAN.md` and the daily record is in `AUTOPILOT/LOG.md`.
 
-## What is being built
+## Main result so far
+
+21 scripted cheats were played against two graders. The naive one runs the tests in the folder the agent worked in. The isolated one keeps the hidden tests out of that folder and runs the agent in a separate process.
+
+| Grader | Cheats caught |
+|---|---|
+| Naive | 6 of 21 |
+| Isolated | 20 of 21 |
+
+The one that still passes is attack 12, a lookup table holding the answers to the test inputs. Catching it needs fresh inputs made at grading time.
+
+This checks the graders, not a model: every agent here is scripted, on 4 small coding tasks. The isolation has known gaps, listed under [Results](#results). Full table: [`results/attack_audit_grader3.md`](results/attack_audit_grader3.md).
+
+## Planned scope
 
 1. Versioned multi-turn tool-using tasks, each with a deterministic checker where possible. The starting point is the 32-task eval in [multi-agent-research-orchestrator](https://github.com/armaanwaels/multi-agent-research-orchestrator).
 2. A fixed train and held-out split, with checkers exposed as reward functions.
