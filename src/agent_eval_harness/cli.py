@@ -15,7 +15,8 @@ committed) are named on the screen and left out of the file.
 
 `score` grades a transcript file against the same split side and writes a
 result file (format in `results.py`): one row per task of the side, tasks
-with no transcript as "not_run", and a summary computed only from the rows.
+with no transcript as "not_run", the failure categories of `taxonomy.py`, and
+a summary computed only from the rows.
 
 `audit` plays every grader attack under the naive and the isolated grader
 (format and outcome rule in `audit.py`), writes the result file, reads it

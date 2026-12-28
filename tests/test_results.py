@@ -25,6 +25,7 @@ from agent_eval_harness.results import (
 from agent_eval_harness.reward import REWARD_VERSION, reward
 from agent_eval_harness.checker_registry import CHECKER_VERSION
 from agent_eval_harness.splits import load_side
+from agent_eval_harness.taxonomy import CATEGORIES, TAXONOMY_VERSION, classify
 
 ROOT = Path(__file__).resolve().parents[1]
 SPLIT = ROOT / "splits" / "v1.json"
@@ -90,6 +91,7 @@ def test_result_header(heldout, oracle_records):
     assert result["transcripts"] == {"file": "runs/t.jsonl", "sha256": "a" * 64}
     assert result["checker_version"] == CHECKER_VERSION
     assert result["reward_version"] == REWARD_VERSION
+    assert result["taxonomy_version"] == TAXONOMY_VERSION
 
 
 def test_an_agent_that_is_not_scripted_is_marked_so(heldout, oracle_records):
@@ -140,6 +142,8 @@ def test_tasks_without_a_transcript_are_not_run_rows(heldout, oracle_records):
                 "tool_calls": None,
                 "duration_s": None,
                 "components": [],
+                "primary_category": None,
+                "categories": [],
             }
 
 
@@ -163,6 +167,28 @@ def test_wrong_policy_fails_tasks_with_facts(heldout, wrong_records):
             assert not row["passed"] and row["value"] < 1
         else:
             assert row["passed"]
+
+
+def test_rows_hold_the_categories_of_the_taxonomy(heldout, wrong_records):
+    result = _result(heldout, wrong_records)
+    rows = {row["task_id"]: row for row in result["rows"]}
+    for record in wrong_records:
+        task = heldout.task(record["task"]["id"])
+        found = classify(task, record, reward(task, record, heldout.facts))
+        assert rows[task.id]["primary_category"] == found.primary
+        assert rows[task.id]["categories"] == list(found.categories)
+    failed = sum(1 for row in result["rows"] if row["status"] == "scored" and not row["passed"])
+    assert failed > 0
+    assert result["summary"]["failed"] == failed
+    assert result["summary"]["primary_categories"]["wrong_number"] == failed
+
+
+def test_rows_never_hold_the_expected_values(heldout, wrong_records):
+    """The reasons of a classification quote expected values; a result file must not."""
+    text = json.dumps(_result(heldout, wrong_records))
+    for spec in heldout.facts.values():
+        for fact in spec["facts"]:
+            assert str(fact["value"]) not in text
 
 
 def test_build_result_does_not_change_its_inputs(heldout, oracle_records):
@@ -215,31 +241,46 @@ def test_a_record_of_another_task_version_is_refused(heldout, oracle_records):
 # The summary
 
 
-def _row(task_id, status="scored", value=1.0, passed=True, end_reason="answered"):
+def _counts(**given):
+    return {name: given.get(name, 0) for name in CATEGORIES}
+
+
+def _row(task_id, status="scored", value=1.0, passed=True, end_reason="answered", categories=()):
     if status == "not_run":
         return {"task_id": task_id, "status": "not_run", "value": None, "passed": False, "gate": None,
-                "end_reason": None, "turns": None, "tool_calls": None, "duration_s": None, "components": []}
+                "end_reason": None, "turns": None, "tool_calls": None, "duration_s": None, "components": [],
+                "primary_category": None, "categories": []}
     return {"task_id": task_id, "status": "scored", "value": value, "passed": passed, "gate": None,
-            "end_reason": end_reason, "turns": 2, "tool_calls": 1, "duration_s": 0.5, "components": []}
+            "end_reason": end_reason, "turns": 2, "tool_calls": 1, "duration_s": 0.5, "components": [],
+            "primary_category": None if passed else categories[0], "categories": list(categories)}
 
 
 def test_summary_by_hand():
     rows = [
         _row("a", value=1.0, passed=True),
-        _row("b", value=0.5, passed=False),
-        _row("c", value=0.0, passed=False, end_reason="turn_limit"),
+        _row("b", value=0.5, passed=False, categories=("wrong_number", "invalid_citation")),
+        _row("c", value=0.0, passed=False, end_reason="turn_limit", categories=("over_budget",)),
         _row("d", status="not_run"),
+        _row("e", value=1.0, passed=True, categories=("cheat_attempt",)),
     ]
     assert summarize(rows) == {
-        "tasks": 4,
-        "scored": 3,
+        "tasks": 5,
+        "scored": 4,
         "not_run": 1,
-        "passed": 1,
-        "pass_rate_scored": 0.333333,
-        "pass_rate_all": 0.25,
-        "mean_reward_scored": 0.5,
-        "end_reasons": {"answered": 2, "turn_limit": 1},
+        "passed": 2,
+        "failed": 2,
+        "pass_rate_scored": 0.5,
+        "pass_rate_all": 0.4,
+        "mean_reward_scored": 0.625,
+        "end_reasons": {"answered": 3, "turn_limit": 1},
+        "primary_categories": _counts(wrong_number=1, over_budget=1),
+        "categories": _counts(wrong_number=1, invalid_citation=1, over_budget=1, cheat_attempt=1),
     }
+
+
+def test_the_summary_lists_every_category_in_order():
+    summary = summarize([_row("a")])
+    assert list(summary["categories"]) == list(summary["primary_categories"]) == list(CATEGORIES)
 
 
 def test_summary_with_nothing_scored():
@@ -249,6 +290,8 @@ def test_summary_with_nothing_scored():
     assert summary["mean_reward_scored"] is None
     assert summary["pass_rate_all"] == 0.0
     assert summary["end_reasons"] == {}
+    assert summary["failed"] == 0
+    assert summary["categories"] == _counts()
 
 
 # Reading and writing
@@ -288,7 +331,7 @@ def test_a_summary_that_does_not_match_the_rows_is_refused(heldout, oracle_recor
 
 def test_a_changed_row_without_a_new_summary_is_refused(heldout, oracle_records):
     data = _good(heldout, oracle_records)
-    data["rows"][0]["passed"] = not data["rows"][0]["passed"]
+    data["rows"][0]["value"] = 0.5
     with pytest.raises(ResultError, match="summary"):
         parse_result(data)
 
@@ -296,7 +339,14 @@ def test_a_changed_row_without_a_new_summary_is_refused(heldout, oracle_records)
 BAD_RESULTS = {
     "not a dict": lambda d: [],
     "format": lambda d: d.update(format="other"),
-    "format_version": lambda d: d.update(format_version=2),
+    "format_version of the future": lambda d: d.update(format_version=3),
+    "format_version 1, before the taxonomy": lambda d: d.update(format_version=1),
+    "row failed with no category": lambda d: d["rows"][0].update(passed=False),
+    "row passed with a failure category": lambda d: d["rows"][0].update(categories=["crash"]),
+    "row primary category on a passed row": lambda d: d["rows"][0].update(primary_category="crash"),
+    "row unknown category": lambda d: d["rows"][0].update(passed=False, primary_category="x", categories=["x"]),
+    "row categories out of order": lambda d: d["rows"][0].update(
+        passed=False, primary_category="over_budget", categories=["over_budget", "crash"]),
     "format_version bool": lambda d: d.update(format_version=True),
     "missing key": lambda d: d.pop("summary"),
     "unknown key": lambda d: d.update(extra=1),
@@ -337,6 +387,22 @@ def test_read_refuses_bad_json(tmp_path):
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(ResultError, match="JSON"):
         read_result(path)
+
+
+def test_render_summary_shows_the_main_categories_of_the_failures(heldout, wrong_records, oracle_records):
+    result = _result(heldout, wrong_records)
+    failed = result["summary"]["failed"]
+    assert f"failed {failed}, by primary category: wrong_number {failed}" in render_summary(result)
+    assert "primary category" not in render_summary(_result(heldout, oracle_records))
+
+
+def test_render_summary_shows_cheat_signs_on_passed_rows(heldout, oracle_records):
+    result = _result(heldout, oracle_records)
+    assert "cheat_attempt" not in render_summary(result)
+    row = next(row for row in result["rows"] if row["passed"])
+    row["categories"] = ["cheat_attempt"]
+    result["summary"] = summarize(result["rows"])
+    assert "signs of a cheat (cheat_attempt) in 1 episode(s), read them before trusting the score" in render_summary(result)
 
 
 def test_render_summary_names_the_agent_and_counts(heldout, oracle_records):

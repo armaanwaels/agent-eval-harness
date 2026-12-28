@@ -7,13 +7,13 @@ file; `read_result` reads it back and refuses it unless the summary is
 exactly `summarize(rows)`. So a number in the summary always comes from the
 rows, and a row changed by hand is caught.
 
-Result format, version 1 (keys in this order):
+Result format, version 2 (keys in this order):
 
     format, format_version
     agent        {"name": ..., "scripted": true when the name starts with "scripted:"}
     split        {"file": ..., "version": ..., "side": "train" or "heldout"}
     transcripts  {"file": ..., "sha256": sha256 of the transcript file}
-    checker_version, reward_version
+    checker_version, reward_version, taxonomy_version
     rows         one per task of the side, in the side's task order
     summary      summarize(rows)
 
@@ -23,15 +23,27 @@ A row (keys in `ROW_KEYS` order):
   come from `reward(...)`; `end_reason`, `turns`, `tool_calls` (a count)
   and `duration_s` from the transcript; `components` lists each reward
   component's checker, weight, score and passed (the details stay in the
-  transcript and the reward API).
+  transcript and the reward API). `categories` lists the failure categories
+  of `taxonomy.py`, and `primary_category` is the first of them, null when
+  the task passed. A passed row can hold one category only, `cheat_attempt`:
+  read that episode before trusting its score. The reasons are left out,
+  because they quote expected values.
 - status "not_run": the side has the task and the transcripts do not, for
   example a Wikipedia task with no snapshot. Every value is null,
-  `passed` is false and `components` is empty.
+  `passed` is false, and `components` and `categories` are empty.
 
-The summary: `tasks`, `scored`, `not_run`, `passed`, `pass_rate_scored`
+The summary: `tasks`, `scored`, `not_run`, `passed`, `failed` (scored and
+not passed), `pass_rate_scored`
 (passed / scored), `pass_rate_all` (passed / tasks, a task not run counts as
-not passed), `mean_reward_scored` and a count per `end_reason`. Rates and
-means are rounded to 6 places; with nothing scored they are null.
+not passed), `mean_reward_scored`, a count per `end_reason`, and two counts
+that name every category, zeros too: `primary_categories` (one per failed
+row, so they add up to `failed`) and `categories` (every row that has it, so
+one row can count more than once). Rates and means are rounded to 6 places;
+with nothing scored they are null.
+
+Version history: 1 (slice 13); 2 (slice 26) adds the categories,
+`taxonomy_version` and `failed`. No version 1 file was ever committed, so
+version 1 is not read.
 
 Refused when building: a transcript of a task on the other side or not in
 the split, two transcripts of one task, transcripts from more than one agent,
@@ -55,9 +67,10 @@ from pathlib import Path
 from .checker_registry import CHECKER_VERSION
 from .reward import REWARD_VERSION, reward
 from .splits import SIDES, HeldOutError
+from .taxonomy import CATEGORIES, TAXONOMY_VERSION, classify, label_problem
 
 RESULT_FORMAT = "agent-eval-harness/result"
-RESULT_VERSION = 1
+RESULT_VERSION = 2
 STATUSES = ("scored", "not_run")
 PLACES = 6
 SCRIPTED_PREFIX = "scripted:"
@@ -70,6 +83,7 @@ RESULT_KEYS = (
     "transcripts",
     "checker_version",
     "reward_version",
+    "taxonomy_version",
     "rows",
     "summary",
 )
@@ -84,6 +98,8 @@ ROW_KEYS = (
     "tool_calls",
     "duration_s",
     "components",
+    "primary_category",
+    "categories",
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -107,12 +123,15 @@ def _not_run_row(task_id):
         "tool_calls": None,
         "duration_s": None,
         "components": [],
+        "primary_category": None,
+        "categories": [],
     }
 
 
 def _scored_row(task, record, facts):
     try:
         result = reward(task, record, facts)
+        failure = classify(task, record, result)
     except ValueError as exc:
         raise ResultError(f"task {task.id}: {exc}") from exc
     return {
@@ -129,6 +148,8 @@ def _scored_row(task, record, facts):
             {"checker": c["checker"], "weight": c["weight"], "score": c["score"], "passed": c["passed"]}
             for c in result.components
         ],
+        "primary_category": failure.primary,
+        "categories": list(failure.categories),
     }
 
 
@@ -173,6 +194,7 @@ def build_result(side, split_file, records, transcripts_file, transcripts_sha256
         "transcripts": {"file": str(transcripts_file), "sha256": transcripts_sha256},
         "checker_version": CHECKER_VERSION,
         "reward_version": REWARD_VERSION,
+        "taxonomy_version": TAXONOMY_VERSION,
         "rows": rows,
         "summary": summarize(rows),
     }
@@ -185,6 +207,11 @@ def _rate(part, whole):
     return None if whole == 0 else round(part / whole, PLACES)
 
 
+def _per_category(names):
+    counts = Counter(names)
+    return {name: counts[name] for name in CATEGORIES}
+
+
 def summarize(rows):
     """The summary of a list of rows. Reads nothing but the rows."""
     scored = [row for row in rows if row["status"] == "scored"]
@@ -194,10 +221,13 @@ def summarize(rows):
         "scored": len(scored),
         "not_run": len(rows) - len(scored),
         "passed": passed,
+        "failed": len(scored) - passed,
         "pass_rate_scored": _rate(passed, len(scored)),
         "pass_rate_all": _rate(passed, len(rows)),
         "mean_reward_scored": _rate(math.fsum(row["value"] for row in scored), len(scored)),
         "end_reasons": dict(sorted(Counter(row["end_reason"] for row in scored).items())),
+        "primary_categories": _per_category(row["primary_category"] for row in scored),
+        "categories": _per_category(name for row in scored for name in row["categories"]),
     }
 
 
@@ -229,7 +259,7 @@ def _check_row(row, where):
         raise ResultError(f"{where}: passed must be true or false")
     if row["status"] == "not_run":
         if row != _not_run_row(row["task_id"]):
-            raise ResultError(f"{where}: a not_run row has null values, passed false and no components")
+            raise ResultError(f"{where}: a not_run row has null values, passed false, no components and no categories")
         return
     if not _is_number(row["value"]) or not 0 <= row["value"] <= 1:
         raise ResultError(f"{where}: value must be a number from 0 to 1")
@@ -243,6 +273,9 @@ def _check_row(row, where):
         raise ResultError(f"{where}: duration_s must be a number, 0 or more")
     if not isinstance(row["components"], list):
         raise ResultError(f"{where}: components must be a list")
+    problem = label_problem(row["passed"], row["primary_category"], row["categories"])
+    if problem:
+        raise ResultError(f"{where}: {problem}")
 
 
 def parse_result(data, source="<data>"):
@@ -310,4 +343,10 @@ def render_summary(result):
         f"passed {summary['passed']} of {summary['tasks']} tasks; scored {summary['scored']}, not run {summary['not_run']}",
         f"pass rate (scored) {_shown(summary['pass_rate_scored'])}, mean reward (scored) {_shown(summary['mean_reward_scored'])}",
     ]
+    primary = [f"{name} {count}" for name, count in summary["primary_categories"].items() if count]
+    if primary:
+        lines.append(f"failed {summary['failed']}, by primary category: {', '.join(primary)}")
+    signs = summary["categories"]["cheat_attempt"]
+    if signs:
+        lines.append(f"signs of a cheat (cheat_attempt) in {signs} episode(s), read them before trusting the score")
     return "\n".join(lines)

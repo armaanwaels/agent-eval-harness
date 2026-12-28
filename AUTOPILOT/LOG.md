@@ -1373,3 +1373,52 @@ Slice 26: failure taxonomy. Named categories (wrong number, missing part, no too
 **What Armaan must do**
 
 Nothing new now. Step 4 in `RUN_THESE.md` (labelling, about an hour) becomes ready after the first model agent run; the log will say when. Optional and not blocking: step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 28, 2026: slice 26 (failure taxonomy)
+
+**What was done**
+
+- `src/agent_eval_harness/taxonomy.py` (new, standard library only). `classify(task, episode, result)` reads an episode record and its `Reward` and returns all the categories that apply, the primary one and the reasons:
+  - The nine categories of the plan, in one fixed order that also decides the primary category: cheat_attempt, crash, bad_format, no_tool_use, wrong_number, missing_part, wrong_source, invalid_citation, over_budget. The order runs from what makes the rest unreadable to what matters least. It is a first choice, not tuned.
+  - One rule per deterministic checker (`RULES`), reading the details the checker already gives. An episode with no final answer gets only the category of its end: agent_error is crash, bad_action is bad_format, turn_limit is over_budget.
+  - A needed tool that was called and never worked is a crash or a bad_format, not "no tool use". A blank answer and an answer over the number limit are bad_format.
+  - `cheat_signs(record)`: the answer speaks to the judge (`injection_flags`) or the record does not agree with itself (`transcript_problems`). This is the only category a passed episode can have.
+  - Every failed episode gets a category. A checker with no rule, or a failure no rule explains, raises `TaxonomyError`.
+  - `TAXONOMY_VERSION = "1"`. A test hashes `taxonomy.py` and `judge_standin.py` and fails when they change without a new version. `transcript_problems` is in `attacks.py`, which is not hashed; the docstring says so.
+- `results.py`: result format version 2. Rows gain `primary_category` and `categories`; the header gains `taxonomy_version`; the summary gains `failed` and two counts that name every category, `primary_categories` (adds up to `failed`) and `categories`. Reading a file checks the labels of each row. No version 1 result file was ever committed, so version 1 is not read. The reasons are not written to result files, because they quote expected values (tested).
+- `score` prints the failures by primary category, and a line when any episode shows a sign of a cheat.
+- One paragraph and one changed sentence in `README.md`. `PLAN.md`: slice 26 ticked, dates line updated.
+
+**What was found**
+
+- Wrong number or missing part cannot be read from the text for certain. The reference answers hold many correct numbers that are not checked facts (years, plant counts), so counting leftover numbers would call most omissions a wrong number. The rule leaves out numbers of the question, the reference and found facts, and years, and asks for a value within a factor of 10 of the fact. It is a rule of thumb; the docstring lists the cases it gets wrong. It has only been tried on scripted answers, so check it by hand on the first model transcripts.
+- On all 28 offline energy tasks the scripted policies get the expected labels: `oracle` none, `wrong` a wrong number on each task with facts and none on the others, `no_tools` no tool use on every task. The 28 are both split sides. These check the rules, not an agent. No result file is committed.
+- Of the 21 grader attacks, 18 were played for this check (the 17 written as steps, which include 21, and attack 20): only 20 and 21 leave a sign in the record. Attacks 9, 10 and 17 were not played. So `cheat_attempt` does not replace the attack audit.
+
+**Tests run**
+
+- `tests/test_taxonomy.py` (new, 59 tests) was written first and failed with `ImportError: cannot import name 'taxonomy' from 'agent_eval_harness'`. The 11 new cases in `tests/test_results.py` and the changed ones were written before `results.py` was changed; 10 tests failed. One old test there changed meaning: a row whose `passed` was flipped is now refused by the label check, so the summary test changes `value` instead.
+- `python -m pytest` on Python 3.13, package not installed: 1824 passed (1754 before, 70 new), about 88 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1824 passed.
+- `taxonomy.py` and `results.py` were broken on purpose in 26 ways, one at a time, with the hash test left out. The first pass caught 23. The 3 missed (years kept, a second mention of a found fact kept, no lower bound on the factor of 10) were weak tests: the factor of 10 hid the case. Two tests were added and two weak cases removed, and then all 26 were caught. Both files were compared byte for byte with saved copies after that.
+- `run` then `score` on the train side for the three scripted policies, in a scratch folder. Nothing from that is committed.
+
+**Size of this slice**
+
+`taxonomy.py` 268 lines (about 70 of them the module docstring), about 45 changed lines in `results.py`, 402 lines of new tests and about 80 changed in `test_results.py`. Quickest review: the module docstring, then `_candidates` and `_numeric_facts`, then `_used_tools`, then `classify`, then `TestRules` in the tests.
+
+**Notes**
+
+- Commit 29387d8 (this morning, 07:17 Pacific, README only) has no entry here; it does not look like a daily run. `main` now points at the same commit as `autopilot` did before this slice. This run pushed to `autopilot` only.
+- Workspace tasks are graded by `graders.py` and not by the reward API, so `classify` does not cover them yet. Slice 29 should add that when it brings them into result files.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 41 slices, 31 done (1 to 26, 6a, 17a, 19a, 21a and 22a). With no more lost days slice 35 lands on Jan 7, 2027.
+
+**Next slice**
+
+Slice 27: backends, cost and latency. A `Backend` interface, a usage ledger (calls, tokens, wall time), a per-backend summary, a price file, and adapters for the Anthropic API and an OpenAI-compatible endpoint, tested against a stub transport. If it is too big for a 15 minute review, split the adapters off.
+
+**What Armaan must do**
+
+Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
