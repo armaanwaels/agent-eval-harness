@@ -1422,3 +1422,52 @@ Slice 27: backends, cost and latency. A `Backend` interface, a usage ledger (cal
 **What Armaan must do**
 
 Nothing new. Optional and not blocking: step 1 in `RUN_THESE.md` (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 29, 2026: slice 27 (backend interface, usage ledger, prices, cost and latency)
+
+**What was done**
+
+- Slice 27 was too big for a 15 minute review and was split. Today: the interface, the ledger, the prices and the summary. New slice 27b: the adapters for the Anthropic API and an OpenAI-compatible endpoint. New slice 27c: the agent and the judge that use a backend, which the plan had not listed as a step of its own. Both run before 27a.
+- `src/agent_eval_harness/backends.py` (new): `ModelRequest`, `ModelReply`, `ToolUse` and the `Backend` protocol (`name`, `model`, `complete(request)`), one shape for every vendor. A message list that breaks the rules (for example a tool call without its result) is refused before it is sent and paid for. `replay` carries vendor content that has to go back on the next turn, such as thinking blocks. `ScriptedBackend` is for tests. `MeteredBackend` records every call of another backend, failed and interrupted calls too, and raises the error again.
+- `src/agent_eval_harness/usage.py` (new):
+  - `Usage`: four token kinds that do not overlap (input, cache write, cache read, output).
+  - `UsageLedger`: one JSONL line per call, on disk before the next call starts, so a run that dies still shows what it spent. It holds the backend, model asked for, model that answered, role, exception type, tokens and wall time. No text of a request, a reply or an error.
+  - `call_cost`: exact `Decimal` arithmetic, one call at a time. An unknown price is an error, never zero.
+  - `summarize_usage` and `render_usage`: calls, failures, tokens, wall time, p50, p95 and max latency, and cost per backend and model. A cost is marked incomplete (a lower bound) when a call gave no usage.
+- `config/prices.yaml` (new): one model, `claude-haiku-5-5`, with its source URL and the date it was read.
+- One paragraph in `README.md`. In `judge.py`, `calibration.py` and `cli.py` only the slice numbers in the docstrings changed. `PLAN.md`: slice 27 ticked, 27b and 27c added, dates updated. `RUN_THESE.md`: step 5, an optional check of the price file; the placeholder row is gone.
+
+**What was found**
+
+- Claude Haiku 5.5 is priced by prompt length: a call with a prompt over 100,000 tokens pays five times as much, and cached tokens count towards that length. So cost cannot be worked out from token totals. The price file has tiers and the cost is added call by call.
+- The same model has thinking on by default (its overview page, read today). That is why `ModelReply` has `replay`.
+- The two vendors count differently: OpenAI's `prompt_tokens` holds the cached tokens, Anthropic's `input_tokens` does not. Slice 27b has to map both to `Usage`.
+- Change from the plan: the plan said Armaan fills in the price file. This run filled in one model from the vendor's price page, checked against the vendor's model page, so that slice 27a does not have to wait. `read_by` says it was the autopilot. No OpenAI price was added: the pages could only be read as a summary that did not set the standard price apart from the batch price.
+
+**Tests run**
+
+- `tests/test_usage.py` and `tests/test_backends.py` (new, 114 tests) were written first and failed with import errors for `agent_eval_harness.usage` and `agent_eval_harness.backends`. The prices in the tests are invented so the sums can be checked by hand.
+- `python -m pytest` on Python 3.13, package not installed: 1938 passed (1824 before, 114 new), about 85 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 1938 passed.
+- The two modules were broken on purpose in 39 ways, one at a time. The first pass caught 37. One miss was a check that did nothing (removed), the other was a weak test (two cases added). After that all 38 left were caught.
+
+**Size of this slice**
+
+`usage.py` 365 lines (54 of them the module docstring), `backends.py` 232 lines (37 docstring), 469 lines of tests. That is at the upper end of 15 minutes. Quickest review: the docstring of `usage.py`, then `call_cost`, `_summary_row` and `MeteredBackend`, then the summary tests, then `config/prices.yaml` against the vendor page.
+
+**Notes**
+
+- No model has been called and nothing was measured. No command uses the ledger yet; `run` gets it in slice 27c.
+- A call that failed with no usage may still have been billed. The budget guard of slice 27a must count such a call at its worst case, not at zero.
+- A ledger whose last line was cut off is refused by `read_ledger`. Slice 27a must treat that as a run with unknown spend.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 43 slices, 32 done (1 to 27, 6a, 17a, 19a, 21a and 22a). With no more lost days slice 35 lands on Jan 9, 2027.
+
+**Next slice**
+
+Slice 27b: the two adapters, over the standard library, tested against a stub transport. Check the request and reply shapes against the vendors' docs on the day.
+
+**What Armaan must do**
+
+Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

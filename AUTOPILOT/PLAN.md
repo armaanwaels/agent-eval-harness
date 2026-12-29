@@ -5,8 +5,8 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 ## Dates
 
-- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) slice 19a on Dec 17 (slice 19 split), slice 22a on Dec 19 (grader fixes found by slice 20) and slice 21a on Dec 20 (slice 21 split), so there are 41 slices. Slice 21a ran on Dec 21, 2026; no run is logged for Dec 22, slice 22 ran on Dec 23, slice 22a on Dec 24, slice 23 on Dec 25, slice 24 on Dec 26, slice 25 on Dec 27 and slice 26 on Dec 28. With one slice a day and no more lost days, slice 35 runs on Jan 7, 2027.
-- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 7 is inside it and leaves 18 spare days for lost runs.
+- Slice 1 ran on Nov 27, 2026. Slice 27a was added on Nov 27 (see "Automated model runs" below), slice 6a on Dec 2 (slice 6 split), slice 17a on Dec 14 (slice 17 split) slice 19a on Dec 17 (slice 19 split), slice 22a on Dec 19 (grader fixes found by slice 20) and slice 21a on Dec 20 (slice 21 split), and slices 27b and 27c on Dec 29 (slice 27 split), so there are 43 slices. Slice 21a ran on Dec 21, 2026; no run is logged for Dec 22, slice 22 ran on Dec 23, slice 22a on Dec 24, slice 23 on Dec 25, slice 24 on Dec 26, slice 25 on Dec 27, slice 26 on Dec 28 and slice 27 on Dec 29. With one slice a day and no more lost days, slice 35 runs on Jan 9, 2027.
+- Allowed finish window: not before Dec 16, 2026 and not after Jan 25, 2027. Jan 9 is inside it and leaves 16 spare days for lost runs.
 - Armaan is away until Jan 5, 2027. No slice waits for him. Everything he must run is collected in `RUN_THESE.md` and can be done in one sitting after he is back.
 
 ## Rules every slice follows
@@ -24,7 +24,7 @@ A slice is done when its box is ticked here and it has an entry in `LOG.md`.
 
 The task was updated on Nov 26, 2026, after this plan was written. The repository now has the GitHub Actions secrets `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, and workflows may commit. This changes who does the model API steps:
 
-- Agent runs and judge runs that need a model API go through a GitHub Actions workflow on `autopilot`, not through Armaan. The workflow is built in slice 27a, right after the backends in slice 27.
+- Agent runs and judge runs that need a model API go through a GitHub Actions workflow on `autopilot`, not through Armaan. The workflow is built in slice 27a, right after the backends in slices 27, 27b and 27c.
 - Trigger: a push to `autopilot` that changes a file under `runs/requests/`. One request file per run. Never a schedule, never `pull_request` or `pull_request_target`.
 - Only `actions/checkout` and `actions/setup-python` are used. Secrets reach the command as environment variables. Nothing prints secrets or the environment.
 - Budget: under 100 US dollars of model API spend for the whole project. Every run estimates its cost first, aborts if the estimate plus the running total in `results/SPEND.md` would pass 100 dollars, and appends its real token counts and cost to `results/SPEND.md`.
@@ -111,7 +111,9 @@ Python 3.11 or newer, pytest, PyYAML. Standard library for everything else unles
 - [x] 24. Agreement statistics. Cohen's kappa (unweighted, linear, quadratic) and a seeded bootstrap confidence interval. Tests against small examples worked by hand and against edge cases.
 - [x] 25. Calibration workflow. A label file format, a script that samples items for labelling, and `calibrate`, which writes `results/judge_calibration.json`. Add the labelling steps to `RUN_THESE.md`. The judge run itself goes through the workflow from slice 27a.
 - [x] 26. Failure taxonomy. Named categories (wrong number, missing part, no tool use, wrong source, invalid citation, over budget, bad format, cheat attempt, crash) and a rule-based classifier over episodes. Counts per category go into the result file.
-- [ ] 27. Backends, cost and latency. A `Backend` interface, a usage ledger (calls, tokens, wall time), a per-backend summary, and a price file that Armaan fills in with a dated source. Adapters for the Anthropic API and for an OpenAI-compatible endpoint, tested against a stub transport and never called by the tests.
+- [x] 27. Backends, cost and latency. A `Backend` interface, a scripted backend, a usage ledger (calls, tokens, wall time), a per-backend summary, and a price file with a dated source per model. (Split on Dec 29, 2026: the adapters moved to 27b, the agent and the judge that use a backend to 27c. Both run before 27a.)
+- [ ] 27b. Adapters for the Anthropic API and for an OpenAI-compatible endpoint, over the standard library, tested against a stub transport and never called by the tests. No retries inside an adapter, one timeout, the key read from the environment and never in an error, a log or a repr. Each one maps the vendor's token counts to `Usage` (OpenAI's `prompt_tokens` holds the cached tokens, Anthropic's `input_tokens` does not), refuses one hour cache writes, and carries thinking blocks in `replay`. Check the request and reply shapes against the vendors' docs on the day.
+- [ ] 27c. `ModelAgent` (an `Agent` that turns the episode messages into requests and replies into `CallTools` or `Answer`) and `ModelJudge` (a `Judge` over a backend), both tested with the scripted backend. `run` accepts a backend and writes the usage ledger next to the transcripts.
 - [ ] 27a. Model-run workflow. A request file format under `runs/requests/`, a cost estimate with a budget guard that reads and appends `results/SPEND.md`, and `.github/workflows/model-run.yml` as described in "Automated model runs". The estimate, the guard and the ledger are tested offline with a stub backend. No request file is added in this slice. The first real request (the smallest judge or agent run) is made by a later run and counted in the log.
 
 ### Phase E: grow the task set

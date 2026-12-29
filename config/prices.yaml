@@ -1,0 +1,24 @@
+# Model prices, read by src/agent_eval_harness/usage.py (the format is in its docstring).
+#
+# Rules:
+# - Copy each price from the vendor's own price page. Give the URL and the date you read it.
+# - A price you do not know is null, never 0 and never a guess. A call that needs it is then refused a cost.
+# - 0 is allowed only for a model that really costs nothing per token, such as one you host yourself.
+# - Prices are US dollars per 1,000,000 tokens, standard rate (no batch discount, no regional uplift).
+# - cache_write is the price of a 5 minute cache entry.
+
+format: agent-eval-harness/prices
+format_version: 1
+currency: USD
+per_tokens: 1000000
+models:
+  - backend: anthropic
+    model: claude-haiku-5-5
+    source: https://platform.claude.com/docs/en/about-claude/pricing
+    read_on: 2026-12-29
+    read_by: autopilot (please check, see step 5 in AUTOPILOT/RUN_THESE.md)
+    # The page prices this model by prompt length: a prompt over 100,000 tokens pays the higher prices.
+    # Cached tokens count towards the prompt length.
+    tiers:
+      - {up_to_prompt_tokens: 100000, input: "0.10", cache_write: "0.125", cache_read: "0.01", output: "0.50"}
+      - {up_to_prompt_tokens: null, input: "0.50", cache_write: "0.625", cache_read: "0.05", output: "2.50"}

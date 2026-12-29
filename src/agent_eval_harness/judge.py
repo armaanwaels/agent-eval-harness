@@ -13,7 +13,7 @@ A judge is any object with a `name` and `ask(request) -> str`. A
 system prompt, one user message and the JSON schema the reply must follow.
 The judge returns the reply text; the code here parses and checks it, so a
 reply that breaks the schema is caught here and not trusted. The model
-adapters come in slice 27; they wrap a backend in this interface. Tests use
+judge comes in slice 27c; it wraps a backend in this interface. Tests use
 `ScriptedJudge`, which returns replies from a list or from a rule and keeps
 every request it was given.
 
@@ -74,7 +74,7 @@ What differs from the orchestrator
   not make a model ignore what is inside, and only a run of the real judge
   can show what it does.
 - The orchestrator asked for low effort through its own client. Effort and
-  model are settings of the adapter (slice 27), not of the request.
+  model are settings of the adapter (slice 27b), not of the request.
 - An item cited twice in one claim is listed once under that claim. It is
   still counted twice, as written.
 - No answer means no request, where the orchestrator always asked.

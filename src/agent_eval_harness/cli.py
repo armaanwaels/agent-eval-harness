@@ -32,7 +32,7 @@ rule are in `calibration.py`. Judge label files come from the model-run
 workflow (slice 27a); there is no command that calls a model judge.
 
 The only agent so far is the scripted fake agent, `fake:<policy>` with a
-policy from `fake_agent.POLICIES`. Model backends come in slice 27.
+policy from `fake_agent.POLICIES`. A model agent comes in slice 27c.
 
 Every command refuses to overwrite an output file. Errors print one
 `error: ...` line and exit with code 2.

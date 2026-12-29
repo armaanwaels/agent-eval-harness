@@ -119,13 +119,39 @@ Expected file: `labels/human_v1.csv`, the same rows as before with `score` fille
 
 After that, nothing more is yours: the judge labels come from the model-run workflow, and a daily run runs `calibrate` and commits `results/judge_calibration.json`.
 
+### 5. Optional: check the price file, and add an OpenAI price (added Dec 29, 2026, slice 27)
+
+Needs: a browser, about 5 minutes. No key. Not blocking: the first model run can use the Anthropic model that is already in the file.
+
+A daily run filled in one model, `claude-haiku-5-5`, from the vendor's price page. The budget guard of slice 27a will use these numbers, so a wrong price means a wrong spend total.
+
+1. Open https://platform.claude.com/docs/en/about-claude/pricing and compare the two Claude Haiku 5.5 rows with the two tiers in `config/prices.yaml`. If they match, change `read_by` to your name and `read_on` to today.
+2. If you want runs on an OpenAI model too, add an entry with `backend: openai` and the exact API model name. Copy the standard (not batch) prices from OpenAI's own price page. Leave a price the page does not give as `null`. The daily run left OpenAI out because it could not read a page that set the standard price apart from the batch price.
+3. Check that the file reads. This prints one line per model, or an error that names the entry:
+
+   ```
+   git checkout autopilot
+   git pull
+   python -m pip install -e ".[test]"
+   python -c "from agent_eval_harness.usage import read_prices; [print(*k, v.read_on, v.read_by) for k, v in read_prices('config/prices.yaml').items()]"
+   ```
+
+4. Commit:
+
+   ```
+   git add config/prices.yaml
+   git commit -m "Prices checked against the vendor pages"
+   git push origin autopilot
+   ```
+
+Expected file: `config/prices.yaml`, changed. Nothing else.
+
 ## Coming, with the slice that will add the exact commands
 
 Each entry below is a placeholder. It becomes a real entry, with commands and expected output files, when its slice is done. Do not run anything from this table.
 
 | Step | Needs | Added by slice | Output files it will produce |
 |---|---|---|---|
-| Fill in the price file | a dated price page for each backend | 27 | `config/prices.yaml` |
 | Enable the CI workflow if a run could not push it | GitHub web or your laptop | 32 | `.github/workflows/ci.yml` |
 | Baseline run of a small open model on the held-out split | GPU or a hosted endpoint | 34 | `results/heldout_before.jsonl` |
 | Post-training run on the exported failures | GPU | 34 | adapter weights (not committed), `results/train_log.json` |
