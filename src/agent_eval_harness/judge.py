@@ -74,7 +74,7 @@ What differs from the orchestrator
   not make a model ignore what is inside, and only a run of the real judge
   can show what it does.
 - The orchestrator asked for low effort through its own client. Effort and
-  model are settings of the adapter (slice 27b), not of the request.
+  model are settings of the backend (`adapters.py`), not of the request.
 - An item cited twice in one claim is listed once under that claim. It is
   still counted twice, as written.
 - No answer means no request, where the orchestrator always asked.

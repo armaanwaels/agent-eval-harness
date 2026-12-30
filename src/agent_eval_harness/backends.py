@@ -2,8 +2,8 @@
 
 A backend is any object with a `name` (which API), a `model` (the model asked
 for) and `complete(request) -> ModelReply`. Nothing here opens a connection.
-The adapters for real APIs come in slice 27b; the agent and the judge that use
-a backend come in slice 27c.
+The adapters for real APIs are in `adapters.py`; the agent and the judge that
+use a backend come in slice 27c.
 
 A `ModelRequest` holds a role for the ledger (such as `agent` or
 `judge.relevance`), a system prompt, the messages, an output limit, and either

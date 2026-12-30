@@ -1471,3 +1471,50 @@ Slice 27b: the two adapters, over the standard library, tested against a stub tr
 **What Armaan must do**
 
 Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 30, 2026: slice 27b (adapters for the two vendor APIs)
+
+**What was done**
+
+- `src/agent_eval_harness/adapters.py` (new, standard library only):
+  - `AnthropicBackend(model)` for the Messages API and `OpenAIBackend(model)` for Chat Completions. Each turns a `ModelRequest` into one POST and the answer into a `ModelReply`.
+  - `post_json`, the transport: one timeout, no retry, no redirect followed (urllib would send the key on to the new address). The tests replace it with a stub.
+  - The key is read from the environment for each call and is not kept on the object. A missing or malformed key is refused when the backend is made, without showing it. An error holds the status and the vendor's error type, code and parameter when they are plain names, never the vendor's message.
+  - Token counts go to the four kinds of `Usage`. Missing or broken counts give an unknown usage, not zero. A reply that breaks the expected shape is a `BackendError` that keeps the usage.
+  - Both ask for the standard service tier. A reply that reports another tier, another speed or a one hour cache write is refused, because the price file has standard prices only.
+  - `replay` holds the vendor's own assistant content, so thinking blocks and tool arguments go back exactly as they came. A replay of the other vendor, or with other tool call ids, is refused before it is sent.
+  - `effort` is a setting of the backend. `OpenAIBackend` takes another `base_url` (https, or http on this machine) and then needs its own name, so its calls are never priced as OpenAI's.
+- One new paragraph and two changed sentences in `README.md`. Docstrings in `backends.py`, `judge.py` and `calibration.py` point to the new module. `PLAN.md`: slice 27b ticked, notes added to 27c and 27a.
+
+**What was found**
+
+- The shapes were read in the vendors' own packages from PyPI, anthropic 2.25.0 and openai 3.76.1, and in Context7's index of the vendors' docs. The doc pages themselves could not be opened: the fetch tool needed an approval and nobody was there to give it.
+- Three things in the Anthropic package are easy to get wrong from memory: the key goes in `Authorization: Bearer`, the version header is `2026-10-21`, and `temperature` is gone. There is also a stop reason `schema_enforcement_failed`, where the vendor says to discard the reply; it is an error here.
+- OpenAI now reports cache writes too (`cache_write_tokens`), inside `prompt_tokens` like the cached tokens. Both are taken off.
+- Nothing was sent to a live API, so the shapes are read, not proven. The first real request (after slice 27a) is the first proof and should be as small as possible.
+
+**Tests run**
+
+- `tests/test_adapters.py` (new, 93 tests) was written first and failed with `ImportError: cannot import name 'adapters' from 'agent_eval_harness'`.
+- `python -m pytest` on Python 3.13, package not installed: 2031 passed (1938 before, 93 new), about 74 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 2031 passed.
+- `adapters.py` was broken on purpose in 47 ways, one at a time. The first pass caught 45. The 2 missed were weak tests (a vendor message made of one plain word, and an error chained to its cause); both were fixed and then all 47 were caught. The file was compared byte for byte with a saved copy after that.
+
+**Size of this slice**
+
+`adapters.py` 361 lines (54 of them the module docstring), 440 lines of tests. That is at the upper end of 15 minutes. Quickest review: the module docstring, then `_HttpBackend` (the key and the errors), then `_read_usage` in both adapters, then `test_odd_error_bodies_leak_nothing` and `test_a_plain_reply_and_its_usage`.
+
+**Notes**
+
+- Not covered: a regional price uplift is not detected, and an endpoint that knows only `max_completion_tokens` would need a setting (other endpoints get `max_tokens`).
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 43 slices, 33 done (1 to 27, 6a, 17a, 19a, 21a, 22a and 27b). With no more lost days slice 35 lands on Jan 9, 2027.
+
+**Next slice**
+
+Slice 27c: `ModelAgent` and `ModelJudge` over a backend, both tested with the scripted backend, and `run` with a backend and a usage ledger.
+
+**What Armaan must do**
+
+Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
