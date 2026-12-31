@@ -31,8 +31,15 @@ for that sample, and writes the agreement result. Formats and the sampling
 rule are in `calibration.py`. Judge label files come from the model-run
 workflow (slice 27a); there is no command that calls a model judge.
 
-The only agent so far is the scripted fake agent, `fake:<policy>` with a
-policy from `fake_agent.POLICIES`. A model agent comes in slice 27c.
+An agent is the scripted fake agent, `fake:<policy>` with a policy from
+`fake_agent.POLICIES`, or a model, `anthropic:<model>` or `openai:<model>`
+(`model_agent.py`). A model run costs money. It needs the vendor's key in the
+environment and a price for the model in `config/prices.yaml`, and it has no
+spending limit of its own: that is the budget guard of slice 27a. It writes
+the usage ledger next to the transcripts (`t.jsonl` gives `t.usage.jsonl`) and
+prints the calls, tokens, latency and cost. It stops at the first call that
+fails, because a vendor error says nothing about the agent: that episode and
+the tasks after it are not in the file, so `score` marks them "not_run".
 
 Every command refuses to overwrite an output file. Errors print one
 `error: ...` line and exit with code 2.
@@ -46,7 +53,9 @@ from pathlib import Path
 
 from agent_eval_harness import __version__
 
+from .adapters import AnthropicBackend, OpenAIBackend
 from .audit import AuditError, read_audit, render_audit, run_audit, write_audit
+from .backends import MeteredBackend
 from .calibration import (
     build_sample,
     calibrate,
@@ -63,22 +72,26 @@ from .energy_data import EnergyDataError, build_database, verify_snapshot
 from .episode import TranscriptFormatError, read_transcripts, run_episode, write_transcripts
 from .fake_agent import POLICIES, ScriptedAgent, make_script
 from .fixture_tools import offline_registry, offline_sources, runnable_offline
+from .model_agent import ModelAgent
 from .results import ResultError, build_result, render_summary, write_result
 from .splits import SIDES, SplitError, load_side
+from .usage import UsageLedger, read_prices, render_usage, summarize_usage
 
 PROG = "agent-eval-harness"
-FAKE_PREFIX = "fake:"
+MODEL_BACKENDS = {"anthropic": AnthropicBackend, "openai": OpenAIBackend}
 
 
 class CommandError(Exception):
     """A command cannot go on. The message is shown as one error line."""
 
 
-def _fake_policy(agent):
-    if not agent.startswith(FAKE_PREFIX) or agent[len(FAKE_PREFIX):] not in POLICIES:
-        choices = ", ".join(FAKE_PREFIX + p for p in POLICIES)
-        raise CommandError(f"unknown agent {agent!r}; the agents so far are {choices}")
-    return agent[len(FAKE_PREFIX):]
+def _parse_agent(agent):
+    """("fake", policy) or (backend, model)."""
+    kind, _, rest = agent.partition(":")
+    if (kind == "fake" and rest in POLICIES) or (kind in MODEL_BACKENDS and rest):
+        return kind, rest
+    choices = ", ".join([f"fake:{p}" for p in POLICIES] + [f"{b}:<model>" for b in MODEL_BACKENDS])
+    raise CommandError(f"unknown agent {agent!r}; the agents are {choices}")
 
 
 def _side_arguments(parser):
@@ -94,7 +107,8 @@ def build_parser():
     commands = parser.add_subparsers(dest="command")
 
     run = commands.add_parser("run", help="run an agent on one side of a split and write transcripts")
-    run.add_argument("--agent", required=True, help="fake:<policy>, policy one of " + ", ".join(POLICIES))
+    run.add_argument("--agent", required=True, help="fake:<policy>, policy one of " + ", ".join(POLICIES)
+                     + "; or <backend>:<model>, backend one of " + ", ".join(MODEL_BACKENDS))
     _side_arguments(run)
 
     score = commands.add_parser("score", help="grade a transcript file and write a result file")
@@ -168,9 +182,16 @@ def _calibrate(args):
 
 
 def _run(args):
-    policy = _fake_policy(args.agent)
-    if args.out.exists():
-        raise CommandError(f"{args.out} already exists")
+    kind, choice = _parse_agent(args.agent)
+    usage_path = None if kind == "fake" else args.out.with_suffix(".usage.jsonl")
+    for path in (args.out, usage_path):
+        if path is not None and path.exists():
+            raise CommandError(f"{path} already exists")
+    if usage_path is not None:
+        prices = read_prices(args.root / "config" / "prices.yaml")
+        if (kind, choice) not in prices:
+            raise CommandError(f"no price for {kind}/{choice} in config/prices.yaml")
+        backend = MODEL_BACKENDS[kind](choice)
     side = load_side(args.side, args.split, args.root)
     data = args.root / "data"
     csv_path = data / "energy" / "owid_energy.csv"
@@ -180,15 +201,35 @@ def _run(args):
     skipped = [task.id for task in side.tasks if task not in runnable]
     if not runnable:
         raise CommandError(f"no task on the {side.side} side can run with the committed data")
+    done, stopped = 0, None
+
+    def episodes():
+        nonlocal done, stopped
+        for task in runnable:
+            agent = ScriptedAgent(make_script(task, choice, registry)) if kind == "fake" else ModelAgent(metered)
+            episode = run_episode(task, agent, registry)
+            if usage_path is not None and episode.end_reason == "agent_error":
+                stopped = f"stopped at {task.id}: {agent.failure}"
+                return
+            yield episode
+            done += 1
+
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "energy.sqlite"
         build_database(csv_path, db_path)
         registry = offline_registry(data, db_path)
-        episodes = [run_episode(task, ScriptedAgent(make_script(task, policy, registry)), registry) for task in runnable]
-    write_transcripts(args.out, episodes)
-    print(f"ran {len(runnable)} of {len(side.tasks)} tasks on split v{side.split_version} {side.side}; wrote {args.out}")
+        if usage_path is not None:
+            ledger = UsageLedger(usage_path)
+            metered = MeteredBackend(backend, ledger)
+        write_transcripts(args.out, episodes())
+    print(f"ran {done} of {len(side.tasks)} tasks on split v{side.split_version} {side.side}; wrote {args.out}")
     if skipped:
         print("not run, no offline data for their sources: " + ", ".join(skipped))
+    if usage_path is not None:
+        print(render_usage(summarize_usage(ledger.entries, prices)))
+        print(f"wrote {usage_path}")
+    if stopped:
+        raise CommandError(stopped)
     return 0
 
 

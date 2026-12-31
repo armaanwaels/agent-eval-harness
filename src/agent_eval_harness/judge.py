@@ -12,8 +12,8 @@ A judge is any object with a `name` and `ask(request) -> str`. A
 `JudgeRequest` holds a role (`judge.relevance` or `judge.citations`), a
 system prompt, one user message and the JSON schema the reply must follow.
 The judge returns the reply text; the code here parses and checks it, so a
-reply that breaks the schema is caught here and not trusted. The model
-judge comes in slice 27c; it wraps a backend in this interface. Tests use
+reply that breaks the schema is caught here and not trusted. `ModelJudge`
+in `model_agent.py` wraps a backend in this interface. Tests use
 `ScriptedJudge`, which returns replies from a list or from a rule and keeps
 every request it was given.
 

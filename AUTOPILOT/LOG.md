@@ -1518,3 +1518,53 @@ Slice 27c: `ModelAgent` and `ModelJudge` over a backend, both tested with the sc
 **What Armaan must do**
 
 Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Dec 31, 2026: slice 27c (model agent, model judge, `run` with a backend)
+
+**What was done**
+
+- `src/agent_eval_harness/model_agent.py` (new, standard library only):
+  - `ModelAgent(backend)` plays one episode. It sends the prompt, the question, the citation instructions and the tool specs, then on each turn the model's own replies and the tool results.
+  - Tool calls run only when the model stopped to make them. A reply cut off at the output limit, a refusal, or any other stop ends the episode as `bad_action`, and the error names which one (`CutOffReply`, `RefusedReply`, `UnexpectedReply`). The taxonomy counts these as `bad_format`.
+  - `ModelJudge(backend)` is a `Judge`. A reply that did not end by itself gives no score, with `judge_error: <type>`.
+  - The agent name holds the backend, the model and the prompt version, so results of two prompts are not taken for one agent. A test pins the prompt's hash to its version.
+- `run --agent anthropic:<model>` or `openai:<model>`:
+  - Writes each transcript as soon as its episode ends, writes the ledger next to it (`t.jsonl` gives `t.usage.jsonl`) and prints calls, tokens, latency and cost.
+  - Before any call it refuses an output file that exists, a model with no price and a missing key.
+  - Stops at the first call that fails, with exit code 2. That episode and the later tasks are left out of the file, so `score` marks them `not_run` and an outage does not count against the agent. The ledger keeps every call.
+- `write_transcripts` in `episode.py` flushes after each line. The format did not change.
+- One new paragraph and three changed sentences in `README.md`. Docstrings in `backends.py`, `judge.py`, `calibration.py` and `cli.py`. `PLAN.md`: slice 27c ticked, notes added to 27a.
+
+**What was found**
+
+- The agent has to cite a query as `[sql:<call index>]`, but the text of a tool result does not hold that number. The scripted agent knew it, a model could only guess. `ModelAgent` now starts each tool result with `Call index: <n>`.
+- The reward grades a budget (8 turns, 16 tool calls, 2 failed calls) that no agent was told about. The prompt now names it. The hard stop of the runner is still 12 turns.
+
+**Tests run**
+
+- `tests/test_model_agent.py` (new) and the new cases in `tests/test_cli.py` were written first. Both files failed at import (`cannot import name 'MODEL_BACKENDS' from 'agent_eval_harness.cli'` for the second).
+- `python -m pytest` on Python 3.13, package not installed: 2065 passed (2031 before, 34 new), about 68 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11: 2065 passed.
+- The new code was broken on purpose in 38 ways, one at a time. The first pass caught 35. The 3 missed were settings with no test (the output limit in the agent and in the judge, and the judge's name). One test was added and then all 38 were caught.
+
+**Size of this slice**
+
+`model_agent.py` 151 lines (42 of them the module docstring), about 55 changed lines in `cli.py`, about 320 lines of tests. Quickest review: `SYSTEM_PROMPT`, then `ModelAgent.act` and `_conversation`, then `_run` in `cli.py`, then `test_a_failed_call_stops_the_run_and_keeps_what_was_done`.
+
+**Notes**
+
+- No model has been called. The prompt is a first version and nothing here shows how a model does with it.
+- A model run has no spending limit yet. Do not start one by hand before slice 27a.
+- An episode that ends in a failed call is lost from the transcripts, also when its earlier calls were paid. Its cost is in the ledger.
+- No command calls the model judge yet. Slice 27a adds that for the calibration sample.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 43 slices, 34 done (1 to 27, 6a, 17a, 19a, 21a, 22a, 27b and 27c). With no more lost days slice 35 lands on Jan 9, 2027.
+
+**Next slice**
+
+Slice 27a: the request file format, the cost estimate and budget guard with `results/SPEND.md`, and the model-run workflow. It may need a split.
+
+**What Armaan must do**
+
+Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

@@ -334,11 +334,12 @@ def run_episode(
 
 
 def write_transcripts(path, episodes):
-    """Write one record per line to a new file. Refuses to overwrite."""
+    """Write one record per line to a new file, each on disk before the next is asked for. Refuses to overwrite."""
     path = Path(path)
     with path.open("x", encoding="utf-8") as out:
         for episode in episodes:
             out.write(json.dumps(episode.to_dict(), ensure_ascii=False, allow_nan=False) + "\n")
+            out.flush()
 
 
 def _check_record(record):

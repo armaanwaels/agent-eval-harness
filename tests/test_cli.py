@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from agent_eval_harness.cli import main
+from agent_eval_harness.backends import BackendError, ModelReply, ScriptedBackend
+from agent_eval_harness.cli import MODEL_BACKENDS, main
 from agent_eval_harness.episode import read_transcripts
 from agent_eval_harness.fixture_tools import offline_sources, runnable_offline
 from agent_eval_harness.results import read_result, summarize
 from agent_eval_harness.splits import load_side
+from agent_eval_harness.usage import Usage, read_ledger, read_prices, summarize_usage
 
 ROOT = Path(__file__).resolve().parents[1]
 SPLIT = ROOT / "splits" / "v1.json"
@@ -111,7 +113,7 @@ def test_score_refuses_to_overwrite(tmp_path, capsys):
     assert out.read_text(encoding="utf-8") == "keep"
 
 
-@pytest.mark.parametrize("agent", ["oracle", "fake:", "fake:best", "claude:oracle"])
+@pytest.mark.parametrize("agent", ["oracle", "fake:", "fake:best", "claude:oracle", "anthropic:", "anthropic"])
 def test_run_refuses_an_unknown_agent(tmp_path, capsys, agent):
     out = tmp_path / "t.jsonl"
     code = main(["run", "--agent", agent, "--split", str(SPLIT), "--side", "heldout",
@@ -142,3 +144,110 @@ def test_run_and_score_report_a_missing_split(tmp_path, capsys):
     assert code == 2
     assert not out.exists()
     assert "error:" in capsys.readouterr().err
+
+
+# run with a model backend. A stub takes the place of the vendor; no model is called.
+
+
+MODEL = "claude-haiku-5-5"
+
+
+def _model_run(tmp_path, monkeypatch, rule, model=MODEL, name="m.jsonl"):
+    made = []
+
+    def make(asked_for):
+        backend = ScriptedBackend(rule=rule)
+        backend.name, backend.model = "anthropic", asked_for
+        made.append(backend)
+        return backend
+
+    monkeypatch.setitem(MODEL_BACKENDS, "anthropic", make)
+    out = tmp_path / name
+    code = main(["run", "--agent", f"anthropic:{model}", "--split", str(SPLIT), "--side", "heldout",
+                 "--out", str(out), "--root", str(ROOT)])
+    return code, out, tmp_path / "m.usage.jsonl", made
+
+
+def _answer(request):
+    return ModelReply(text="42", stop_reason="end", usage=Usage(input_tokens=1000, output_tokens=100), served_model="m-1")
+
+
+def test_run_with_a_model_writes_transcripts_and_the_ledger(tmp_path, monkeypatch, capsys):
+    code, out, usage, made = _model_run(tmp_path, monkeypatch, _answer)
+    assert code == 0
+    runnable, _ = _runnable("heldout")
+    records = read_transcripts(out)
+    assert [r["task"]["id"] for r in records] == runnable
+    assert {r["agent"] for r in records} == {f"anthropic:{MODEL} prompt-1"}
+    entries = read_ledger(usage)
+    assert len(entries) == len(made[0].requests) == len(runnable)
+    printed = capsys.readouterr().out
+    cost = summarize_usage(entries, read_prices(ROOT / "config" / "prices.yaml"))[0]["cost_usd"]
+    assert f"cost {cost} USD" in printed
+    assert str(usage) in printed
+    code, result = _score(tmp_path, out)
+    assert code == 0
+    assert read_result(result)["agent"]["scripted"] is False
+
+
+def test_a_failed_call_stops_the_run_and_keeps_what_was_done(tmp_path, monkeypatch, capsys):
+    runnable, _ = _runnable("heldout")
+    seen = []
+
+    def rule(request):
+        seen.append(request)
+        if len(seen) == 3:
+            raise BackendError("the anthropic API answered with status 529")
+        return _answer(request)
+
+    code, out, usage, _ = _model_run(tmp_path, monkeypatch, rule)
+    assert code == 2
+    assert len(seen) == 3
+    assert [r["task"]["id"] for r in read_transcripts(out)] == runnable[:2]
+    assert [e["ok"] for e in read_ledger(usage)] == [True, True, False]
+    printed = capsys.readouterr()
+    assert "cost at least" in printed.out
+    assert f"stopped at {runnable[2]}: the anthropic API answered with status 529" in printed.err
+
+
+def test_a_finished_episode_is_on_disk_before_the_next_one_starts(tmp_path, monkeypatch):
+    lines = []
+
+    def rule(request):
+        lines.append(len((tmp_path / "m.jsonl").read_text(encoding="utf-8").splitlines()))
+        return _answer(request)
+
+    _model_run(tmp_path, monkeypatch, rule)
+    assert lines == list(range(len(lines)))
+
+
+@pytest.mark.parametrize("taken", ["m.jsonl", "m.usage.jsonl"])
+def test_a_model_run_refuses_to_overwrite_before_any_call(tmp_path, monkeypatch, capsys, taken):
+    (tmp_path / taken).write_text("keep", encoding="utf-8")
+    code, _, _, made = _model_run(tmp_path, monkeypatch, _answer)
+    assert code == 2
+    assert made == []
+    assert (tmp_path / taken).read_text(encoding="utf-8") == "keep"
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_a_model_with_no_price_is_refused_before_any_call(tmp_path, monkeypatch, capsys):
+    code, out, usage, made = _model_run(tmp_path, monkeypatch, _answer, model="unpriced")
+    assert (code, made) == (2, [])
+    assert not out.exists() and not usage.exists()
+    assert "no price for anthropic/unpriced" in capsys.readouterr().err
+
+
+def test_a_missing_key_is_one_error_line_and_no_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    out = tmp_path / "m.jsonl"
+    code = main(["run", "--agent", f"anthropic:{MODEL}", "--split", str(SPLIT), "--side", "heldout",
+                 "--out", str(out), "--root", str(ROOT)])
+    assert code == 2
+    assert list(tmp_path.iterdir()) == []
+    assert capsys.readouterr().err.startswith("error: ANTHROPIC_API_KEY is not set")
+
+
+def test_a_fake_run_writes_no_ledger(tmp_path):
+    _run(tmp_path)
+    assert [path.name for path in tmp_path.iterdir()] == ["t.jsonl"]
