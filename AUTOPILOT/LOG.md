@@ -1549,7 +1549,7 @@ Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, a
 
 **Size of this slice**
 
-`model_agent.py` 151 lines (42 of them the module docstring), about 55 changed lines in `cli.py`, about 320 lines of tests. Quickest review: `SYSTEM_PROMPT`, then `ModelAgent.act` and `_conversation`, then `_run` in `cli.py`, then `test_a_failed_call_stops_the_run_and_keeps_what_was_done`.
+`model_agent.py` 151 lines (39 of them the module docstring), about 55 changed lines in `cli.py`, about 320 lines of tests. Quickest review: `SYSTEM_PROMPT`, then `ModelAgent.act` and `_conversation`, then `_run` in `cli.py`, then `test_a_failed_call_stops_the_run_and_keeps_what_was_done`.
 
 **Notes**
 
