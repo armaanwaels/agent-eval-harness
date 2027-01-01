@@ -34,12 +34,15 @@ one agent. With other settings (effort, `max_output_tokens`) give another
 schema. A reply that did not end by itself raises one of the three exceptions
 above, which `judge.py` records as `judge_error: <type>`.
 
+`first_request(task, registry)` gives the first request of an episode without
+sending it, for the cost estimate in `spend.py`.
+
 Neither retries a call. Wrap the backend in a `MeteredBackend` to record what
 the calls used.
 """
 
 from .backends import BackendError, ModelRequest
-from .episode import Agent, Answer, CallTools, ToolRequest
+from .episode import Agent, Answer, CallTools, ToolRequest, run_episode
 from .reward import BUDGET
 
 PROMPT_VERSION = "1"
@@ -128,6 +131,23 @@ class ModelAgent(Agent):
         if reply.stop_reason == "end" and not reply.tool_calls:
             return Answer(reply.text)
         return _unusable(reply)
+
+
+class _Probe:
+    """A backend that keeps the request and answers nothing."""
+
+    name = model = "probe"
+
+    def complete(self, request):
+        self.request = request
+        raise BackendError("a probe does not answer")
+
+
+def first_request(task, registry):
+    """The first request a `ModelAgent` would send for `task`. Nothing is sent."""
+    probe = _Probe()
+    run_episode(task, ModelAgent(probe), registry)
+    return probe.request
 
 
 class ModelJudge:

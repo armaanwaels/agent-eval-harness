@@ -34,12 +34,18 @@ workflow (slice 27a); there is no command that calls a model judge.
 An agent is the scripted fake agent, `fake:<policy>` with a policy from
 `fake_agent.POLICIES`, or a model, `anthropic:<model>` or `openai:<model>`
 (`model_agent.py`). A model run costs money. It needs the vendor's key in the
-environment and a price for the model in `config/prices.yaml`, and it has no
-spending limit of its own: that is the budget guard of slice 27a. It writes
-the usage ledger next to the transcripts (`t.jsonl` gives `t.usage.jsonl`) and
-prints the calls, tokens, latency and cost. It stops at the first call that
-fails, because a vendor error says nothing about the agent: that episode and
-the tasks after it are not in the file, so `score` marks them "not_run".
+environment, every price of the model in `config/prices.yaml`, and `--max-usd`,
+the most it may cost. It prints an estimate first and stops before a call that
+could pass the limit (`spend.py`). This limit is for one run; the command does
+not read or write `results/SPEND.md`. It writes the usage ledger next to the
+transcripts (`t.jsonl` gives `t.usage.jsonl`) and prints the calls, tokens,
+latency and cost. It stops at the first call that fails, because a vendor error
+says nothing about the agent: that episode and the tasks after it are not in
+the file, so `score` marks them "not_run".
+
+`--task` picks tasks of the side by id; give it once per task. They run in the
+order of the split. An id that is not on the side, cannot run offline or is
+given twice is an error.
 
 Every command refuses to overwrite an output file. Errors print one
 `error: ...` line and exit with code 2.
@@ -49,6 +55,7 @@ import argparse
 import hashlib
 import sys
 import tempfile
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from agent_eval_harness import __version__
@@ -72,8 +79,9 @@ from .energy_data import EnergyDataError, build_database, verify_snapshot
 from .episode import TranscriptFormatError, read_transcripts, run_episode, write_transcripts
 from .fake_agent import POLICIES, ScriptedAgent, make_script
 from .fixture_tools import offline_registry, offline_sources, runnable_offline
-from .model_agent import ModelAgent
+from .model_agent import ModelAgent, first_request
 from .results import ResultError, build_result, render_summary, write_result
+from .spend import PROJECT_BUDGET, BudgetGuard, estimate_run, usd
 from .splits import SIDES, SplitError, load_side
 from .usage import UsageLedger, read_prices, render_usage, summarize_usage
 
@@ -109,6 +117,8 @@ def build_parser():
     run = commands.add_parser("run", help="run an agent on one side of a split and write transcripts")
     run.add_argument("--agent", required=True, help="fake:<policy>, policy one of " + ", ".join(POLICIES)
                      + "; or <backend>:<model>, backend one of " + ", ".join(MODEL_BACKENDS))
+    run.add_argument("--task", action="append", help="task id; give it once per task (default: every task of the side)")
+    run.add_argument("--max-usd", help="the most a model run may cost, in US dollars; needed for a model")
     _side_arguments(run)
 
     score = commands.add_parser("score", help="grade a transcript file and write a result file")
@@ -181,8 +191,37 @@ def _calibrate(args):
     return 0
 
 
+def _limit(text, kind):
+    """The --max-usd of a run as a Decimal, or None for the fake agent."""
+    if kind == "fake":
+        if text is not None:
+            raise CommandError("--max-usd is only for a model; the fake agent costs nothing")
+        return None
+    try:
+        limit = Decimal(text or "")
+    except InvalidOperation:
+        limit = Decimal(0)
+    if not limit.is_finite() or not 0 < limit <= PROJECT_BUDGET:
+        raise CommandError(f"a model run needs --max-usd, an amount above 0 and up to {PROJECT_BUDGET}")
+    return limit
+
+
+def _pick(tasks, asked):
+    """The tasks with the ids in `asked`, in the order of `tasks`. All of them when nothing is asked for."""
+    if asked is None:
+        return tasks
+    known = {task.id for task in tasks}
+    for task_id in asked:
+        if task_id not in known:
+            raise CommandError(f"task {task_id} is not on this side, or has no offline data")
+        if asked.count(task_id) > 1:
+            raise CommandError(f"task {task_id} is given twice")
+    return [task for task in tasks if task.id in asked]
+
+
 def _run(args):
     kind, choice = _parse_agent(args.agent)
+    limit = _limit(args.max_usd, kind)
     usage_path = None if kind == "fake" else args.out.with_suffix(".usage.jsonl")
     for path in (args.out, usage_path):
         if path is not None and path.exists():
@@ -201,12 +240,13 @@ def _run(args):
     skipped = [task.id for task in side.tasks if task not in runnable]
     if not runnable:
         raise CommandError(f"no task on the {side.side} side can run with the committed data")
+    runnable = _pick(runnable, args.task)
     done, stopped = 0, None
 
     def episodes():
         nonlocal done, stopped
         for task in runnable:
-            agent = ScriptedAgent(make_script(task, choice, registry)) if kind == "fake" else ModelAgent(metered)
+            agent = ScriptedAgent(make_script(task, choice, registry)) if kind == "fake" else ModelAgent(guard)
             episode = run_episode(task, agent, registry)
             if usage_path is not None and episode.end_reason == "agent_error":
                 stopped = f"stopped at {task.id}: {agent.failure}"
@@ -219,11 +259,13 @@ def _run(args):
         build_database(csv_path, db_path)
         registry = offline_registry(data, db_path)
         if usage_path is not None:
+            estimate = estimate_run([first_request(task, registry) for task in runnable], prices, kind, choice)
             ledger = UsageLedger(usage_path)
-            metered = MeteredBackend(backend, ledger)
+            guard = BudgetGuard(MeteredBackend(backend, ledger), prices, limit)
+            print(f"estimate {usd(estimate)} USD for {len(runnable)} tasks, limit {usd(limit)} USD", flush=True)
         write_transcripts(args.out, episodes())
     print(f"ran {done} of {len(side.tasks)} tasks on split v{side.split_version} {side.side}; wrote {args.out}")
-    if skipped:
+    if skipped and args.task is None:
         print("not run, no offline data for their sources: " + ", ".join(skipped))
     if usage_path is not None:
         print(render_usage(summarize_usage(ledger.entries, prices)))

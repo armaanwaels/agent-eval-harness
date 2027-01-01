@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -152,7 +153,7 @@ def test_run_and_score_report_a_missing_split(tmp_path, capsys):
 MODEL = "claude-haiku-5-5"
 
 
-def _model_run(tmp_path, monkeypatch, rule, model=MODEL, name="m.jsonl"):
+def _model_run(tmp_path, monkeypatch, rule, model=MODEL, name="m.jsonl", more=("--max-usd", "5")):
     made = []
 
     def make(asked_for):
@@ -164,7 +165,7 @@ def _model_run(tmp_path, monkeypatch, rule, model=MODEL, name="m.jsonl"):
     monkeypatch.setitem(MODEL_BACKENDS, "anthropic", make)
     out = tmp_path / name
     code = main(["run", "--agent", f"anthropic:{model}", "--split", str(SPLIT), "--side", "heldout",
-                 "--out", str(out), "--root", str(ROOT)])
+                 "--out", str(out), "--root", str(ROOT), *more])
     return code, out, tmp_path / "m.usage.jsonl", made
 
 
@@ -242,7 +243,7 @@ def test_a_missing_key_is_one_error_line_and_no_file(tmp_path, monkeypatch, caps
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     out = tmp_path / "m.jsonl"
     code = main(["run", "--agent", f"anthropic:{MODEL}", "--split", str(SPLIT), "--side", "heldout",
-                 "--out", str(out), "--root", str(ROOT)])
+                 "--out", str(out), "--root", str(ROOT), "--max-usd", "5"])
     assert code == 2
     assert list(tmp_path.iterdir()) == []
     assert capsys.readouterr().err.startswith("error: ANTHROPIC_API_KEY is not set")
@@ -251,3 +252,77 @@ def test_a_missing_key_is_one_error_line_and_no_file(tmp_path, monkeypatch, caps
 def test_a_fake_run_writes_no_ledger(tmp_path):
     _run(tmp_path)
     assert [path.name for path in tmp_path.iterdir()] == ["t.jsonl"]
+
+
+def test_a_model_run_stops_before_the_call_that_could_pass_the_limit(tmp_path, monkeypatch, capsys):
+    runnable, _ = _runnable("heldout")
+    dear = Usage(input_tokens=90_000, output_tokens=0)  # 0.009 USD each at 0.10 USD per million
+    code, out, usage, made = _model_run(
+        tmp_path, monkeypatch, lambda request: replace(_answer(request), usage=dear), more=("--max-usd", "0.03"))
+    assert code == 2
+    done = len(made[0].requests)
+    assert 1 <= done < len(runnable)
+    assert [r["task"]["id"] for r in read_transcripts(out)] == runnable[:done]
+    assert len(read_ledger(usage)) == done
+    printed = capsys.readouterr()
+    assert f"stopped at {runnable[done]}: the next call could cost" in printed.err
+    assert "limit 0.03 USD" in printed.out
+
+
+@pytest.mark.parametrize("more, problem", [
+    ((), "--max-usd"),
+    (("--max-usd", "0"), "--max-usd"),
+    (("--max-usd", "lots"), "--max-usd"),
+    (("--max-usd", "nan"), "--max-usd"),
+    (("--max-usd", "100.01"), "--max-usd"),
+])
+def test_a_model_run_needs_a_limit(tmp_path, monkeypatch, capsys, more, problem):
+    code, _, _, made = _model_run(tmp_path, monkeypatch, _answer, more=more)
+    assert (code, made) == (2, [])
+    assert list(tmp_path.iterdir()) == []
+    assert problem in capsys.readouterr().err
+
+
+def test_the_estimate_is_printed_before_the_first_call(tmp_path, monkeypatch, capsys):
+    printed = []
+
+    def rule(request):
+        printed.append(capsys.readouterr().out)
+        return _answer(request)
+
+    _model_run(tmp_path, monkeypatch, rule)
+    assert printed[0].startswith("estimate ")
+    assert "limit 5 USD" in printed[0]
+
+
+def test_run_plays_only_the_tasks_asked_for_in_split_order(tmp_path, monkeypatch):
+    runnable, _ = _runnable("heldout")
+    asked = [runnable[3], runnable[1]]
+    code, out, _, made = _model_run(
+        tmp_path, monkeypatch, _answer, more=("--max-usd", "5", "--task", asked[0], "--task", asked[1]))
+    assert code == 0
+    assert [r["task"]["id"] for r in read_transcripts(out)] == asked[::-1]
+    assert len(made[0].requests) == 2
+
+
+def test_run_refuses_a_task_it_cannot_play(tmp_path, capsys):
+    runnable, every = _runnable("heldout")
+    other_side = _runnable("train")[0][0]
+    offline_gap = (set(every) - set(runnable)).pop()
+    for asked in ([other_side], ["no-such-task"], [offline_gap], [runnable[0], runnable[0]]):
+        flags = [part for task in asked for part in ("--task", task)]
+        out = tmp_path / "t.jsonl"
+        code = main(["run", "--agent", "fake:oracle", "--split", str(SPLIT), "--side", "heldout",
+                     "--out", str(out), "--root", str(ROOT), *flags])
+        assert code == 2
+        assert not out.exists()
+        assert asked[0] in capsys.readouterr().err
+
+
+def test_a_fake_run_takes_no_limit(tmp_path, capsys):
+    out = tmp_path / "t.jsonl"
+    code = main(["run", "--agent", "fake:oracle", "--split", str(SPLIT), "--side", "heldout",
+                 "--out", str(out), "--root", str(ROOT), "--max-usd", "1"])
+    assert code == 2
+    assert not out.exists()
+    assert "--max-usd" in capsys.readouterr().err

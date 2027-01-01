@@ -10,7 +10,7 @@ from agent_eval_harness.backends import BackendError, MeteredBackend, ModelReply
 from agent_eval_harness.checkers import CITATION_HELP
 from agent_eval_harness.episode import run_episode
 from agent_eval_harness.judge import Judge, judge_relevance, relevance_request
-from agent_eval_harness.model_agent import PROMPT_VERSION, SYSTEM_PROMPT, ModelAgent, ModelJudge
+from agent_eval_harness.model_agent import PROMPT_VERSION, SYSTEM_PROMPT, ModelAgent, ModelJudge, first_request
 from agent_eval_harness.reward import BUDGET
 from agent_eval_harness.tasks import Provenance, Task
 from agent_eval_harness.tools import Param, Tool, ToolRegistry
@@ -68,6 +68,11 @@ def test_the_first_request_holds_the_question_the_tools_and_no_checker():
     assert request.schema is None
     assert request.system == f"{SYSTEM_PROMPT}\n\n{CITATION_HELP}"
     assert SECRET not in json.dumps([request.system, request.messages, request.tools])
+
+
+def test_first_request_is_what_the_model_would_get_first():
+    _, requests, _ = _run(_reply("42"))
+    assert first_request(_task(), _registry()) == requests[0]
 
 
 def test_the_prompt_names_the_limits_that_are_graded():

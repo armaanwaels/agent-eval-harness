@@ -1568,3 +1568,49 @@ Slice 27a: the request file format, the cost estimate and budget guard with `res
 **What Armaan must do**
 
 Nothing that blocks. Optional: step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Jan 1, 2027: slice 27d (budget guard, cost estimate, spend record)
+
+**What was done**
+
+- Slice 27a was too big for a 15 minute review and was split. Today: the money part, as new slice 27d. Slice 27a keeps the request file, the `model-run` command and the workflow. New slice 27e: the judge run over a calibration sample.
+- `src/agent_eval_harness/spend.py` (new, standard library only):
+  - `BudgetGuard` wraps a backend and refuses the call that could pass a limit in dollars, before it is sent. The most a call can cost is worked out from one token per byte of the request, the output limit and the dearest price and tier that could apply. After the call the real cost is counted. A call with unknown usage counts at its worst case.
+  - `estimate_run`: a planning cost before the first call, from each task's real first request.
+  - `reserve` and `settle` write `results/SPEND.md`. A run is reserved before it starts and settled after it. A reservation counts in full until it is settled, so a run that dies can only make the total too high. Checked in code: 100 dollars for the project, one run per request, one request a day (UTC dates), lines only added. Reading checks every line and total, so a file changed by hand stops all model runs.
+- `run` with a model now needs `--max-usd` and prints the estimate before the first call. `--task` picks single tasks of the side, for any agent.
+- `first_request` in `model_agent.py` gives the first request of an episode without sending it.
+- `README.md`: one new paragraph, one changed sentence. `PLAN.md`: 27d ticked, 27a rewritten, 27e added, dates updated. `RUN_THESE.md`: step 5 says that the guard refuses a model with a `null` price.
+
+**What was found**
+
+- The estimate is high on purpose. With the prices in `config/prices.yaml` for `claude-haiku-5-5` it gives 0.87 dollars for the first task of the train side, 15.55 for its 18 offline tasks and 8.63 for the 10 on the held-out side. It assumes 12 full turns with every reply at the output limit, which puts later prompts over 100,000 tokens, where this model costs five times as much. These are planning numbers, not results. Slice 27a should reserve the smaller of the estimate and the request's own limit.
+- The guard, not the estimate, is the real limit: the runner does not stop an agent that makes more tool calls than its budget.
+
+**Tests run**
+
+- `tests/test_spend.py` (new) and the new cases in `tests/test_cli.py` and `tests/test_model_agent.py` were written first. `test_spend.py` and `test_model_agent.py` failed at import (`cannot import name 'first_request'` for the second), which stopped the test run, so the new `test_cli.py` cases were not seen failing one by one.
+- `python -m pytest` on Python 3.13, package not installed: 2135 passed (2065 before, 70 new), about 75 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11, in a copy of the files without `.git`: 2134 passed, 1 skipped (the test in `tests/test_energy_data.py` that needs a git checkout). That file was then run with the same Python in the checkout: all passed.
+- The new code was broken on purpose in 48 ways, one at a time. The first pass caught 44. The 4 missed were weak tests (a prompt exactly at a tier limit, a run settled after midnight, and two kinds of changed spend file). Four cases were added and then all 48 were caught. The files were compared byte for byte with saved copies after that; later only one sentence of the `spend.py` docstring changed.
+
+**Size of this slice**
+
+`spend.py` 291 lines (58 of them the module docstring), about 60 changed lines in `cli.py`, 354 lines of new tests. Quickest review: the module docstring, then `worst_case` and `BudgetGuard.complete`, then `_add` and `reserve`, then `test_the_guard_refuses_a_call_that_could_pass_the_limit` and `test_a_changed_file_is_refused`.
+
+**Notes**
+
+- Not covered by the guard: a call billed above the standard price (the run stops there, but that one call may cost more than was counted), and other programs that use the same key. A spending limit on the key itself, set in the vendor's console, would cover both.
+- That a prompt has fewer tokens than bytes has not been checked against a live API. The first ledger will show it.
+- `run` does not read or write `results/SPEND.md`. Its limit is for one run.
+- No workflow file and no request file exist yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 45 slices, 35 done (1 to 27, 6a, 17a, 19a, 21a, 22a, 27b, 27c and 27d). With no more lost days slice 35 lands on Jan 11, 2027.
+
+**Next slice**
+
+Slice 27a: the request file format, the `model-run` command and the workflow file.
+
+**What Armaan must do**
+
+Nothing that blocks. Optional: a spending limit on the two API keys in the vendors' consoles, step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

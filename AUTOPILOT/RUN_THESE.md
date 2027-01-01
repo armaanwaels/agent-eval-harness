@@ -123,10 +123,10 @@ After that, nothing more is yours: the judge labels come from the model-run work
 
 Needs: a browser, about 5 minutes. No key. Not blocking: the first model run can use the Anthropic model that is already in the file.
 
-A daily run filled in one model, `claude-haiku-5-5`, from the vendor's price page. The budget guard of slice 27a will use these numbers, so a wrong price means a wrong spend total.
+A daily run filled in one model, `claude-haiku-5-5`, from the vendor's price page. The budget guard of slice 27d uses these numbers, so a wrong price means a wrong spend total.
 
 1. Open https://platform.claude.com/docs/en/about-claude/pricing and compare the two Claude Haiku 5.5 rows with the two tiers in `config/prices.yaml`. If they match, change `read_by` to your name and `read_on` to today.
-2. If you want runs on an OpenAI model too, add an entry with `backend: openai` and the exact API model name. Copy the standard (not batch) prices from OpenAI's own price page. Leave a price the page does not give as `null`. The daily run left OpenAI out because it could not read a page that set the standard price apart from the batch price.
+2. If you want runs on an OpenAI model too, add an entry with `backend: openai` and the exact API model name. Copy the standard (not batch) prices from OpenAI's own price page. Leave a price the page does not give as `null`; the budget guard refuses to run a model while any of its four prices is `null`. The daily run left OpenAI out because it could not read a page that set the standard price apart from the batch price.
 3. Check that the file reads. This prints one line per model, or an error that names the entry:
 
    ```
