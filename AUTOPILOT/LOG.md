@@ -1614,3 +1614,48 @@ Slice 27a: the request file format, the `model-run` command and the workflow fil
 **What Armaan must do**
 
 Nothing that blocks. Optional: a spending limit on the two API keys in the vendors' consoles, step 5 in `RUN_THESE.md` (check the price file, about 5 minutes), step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).
+
+## Jan 2, 2027: slice 27a (request file, `model-run`, the workflow)
+
+**What was done**
+
+- `src/agent_eval_harness/model_run.py` (new, standard library and PyYAML):
+  - The request file, `runs/requests/<name>.yaml`: backend, model, split, side, tasks, `max_usd` and the reason, all needed and nothing else allowed. The file name is the name of the run.
+  - `model-run reserve` takes the one request with no line in `results/SPEND.md`, checks that it can run, works out the estimate and reserves the smaller of the estimate and `max_usd`. It refuses when the running total plus the full estimate would pass 100 dollars, also when `max_usd` is low. It needs no key.
+  - `model-run play` runs the reserved request with the reserved amount as the limit of the guard and settles in a `finally`: after a failed call, an interrupt or a missing key too.
+  - The parts that `run` and `model-run` share (opening the tasks, one metered and guarded run) moved here from `cli.py`. `run` works as before and its tests did not change.
+- `.github/workflows/model-run.yml` (new). Starts only on a push to `autopilot` that changes `runs/requests/`. Reserve, push the reservation, play, push the results. Only `actions/checkout` and `actions/setup-python`, permission `contents: write` only, one run at a time, one step per vendor so that a run gets one key.
+- `README.md`: one new paragraph, three changed sentences. `PLAN.md`: 27a ticked. `RUN_THESE.md`: one sentence. One docstring line in `calibration.py`.
+
+**What was found**
+
+- A job that is started again on GitHub must not pay twice. The workflow therefore checks out the branch as it is now, not the commit that started it, and looks for a request with no line in the spend file, not for the file that changed.
+- `python` inside a step's shell script does not get the stop signal of a step that runs out of time. The play steps use `exec`, so Python gets it and settles.
+
+**Tests run**
+
+- `tests/test_model_run.py` was written first and failed at import (`cannot import name 'model_run'`), which stopped that test run, so the new `tests/test_model_run_workflow.py` was not seen failing before the workflow existed.
+- `python -m pytest` on Python 3.13, package not installed: 2203 passed (2135 before, 68 new), about 71 seconds.
+- Fresh virtual environment with `pip install -e ".[test]"` on Python 3.11, in a copy of the files without `.git`: 2202 passed, 1 skipped (the test in `tests/test_energy_data.py` that needs a git checkout).
+- The new code and the workflow were broken on purpose, one change at a time. The first pass caught 56 of 63. One of the 7 missed was a check that another one already covers, and it was removed. Tests were tightened for the other 6, and then all 62 were caught.
+- The workflow's scripts were run in order against a local bare repository with a stub vendor: no request, a normal run, the same job started again, a second request on the same day (refused), and a run stopped in the middle (settled and pushed). `actionlint` 1.7.12 finds nothing in the file. The rehearsal is not in the repository; the tests run the git steps.
+
+**Size of this slice**
+
+`model_run.py` 276 lines (41 of them the module docstring, about 60 moved from `cli.py`), `model-run.yml` 78 lines, about 140 changed lines in `cli.py`, 553 lines of tests. This is at the upper end of a 15 minute review. Quickest review: the docstring of `model_run.py`, then `reserve_waiting` and `play_reserved`, then the workflow file from top to bottom.
+
+**Notes**
+
+- The workflow has not run on GitHub. Not checked from here: that the two secrets are set, that the workflow may push to `autopilot` (a repository or branch setting could refuse it), and how the live APIs answer. If the push of a reservation is refused, the job stops before the first call, so nothing is spent.
+- The results step adds everything under `runs/`. Only request files and the output files are ever there.
+- No request file exists yet. Model API spend so far: none, and `results/SPEND.md` does not exist yet.
+- The Wikipedia snapshot (step 1 in `RUN_THESE.md`) is not committed yet.
+- Dates: 45 slices, 36 done (1 to 27, 6a, 17a, 19a, 21a, 22a, 27a, 27b, 27c and 27d). With no more lost days slice 35 lands on Jan 11, 2027.
+
+**Next slice**
+
+Slice 27e: the judge run as a second kind of request. The same run can push the first real request: one train task on `claude-haiku-5-5` with a low `max_usd`, to see that the workflow works and that real prompts stay under `prompt_bound`. The run after that reads the result and logs it.
+
+**What Armaan must do**
+
+Nothing that blocks. Optional, and more useful now that a paid run can start: a spending limit on the two API keys in the vendors' consoles, and step 5 in `RUN_THESE.md` (check the price file, about 5 minutes). Also still open: step 1 (Wikipedia snapshot, about 2 minutes, needs network, no key) and step 3 (the suite in a container with no network, about 5 minutes, needs Docker).

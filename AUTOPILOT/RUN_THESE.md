@@ -2,7 +2,7 @@
 
 The daily runs have no API keys, no GPU and no human labels. Every step that needs a GPU, a post-training run or human labels is listed here as exact commands with the files it should produce. Run them, commit the result files to `autopilot`, and the next run picks them up.
 
-Since Nov 26, 2026, steps that only need a model API (agent runs, judge runs) are not yours any more. They run in a GitHub Actions workflow that uses the repository secrets, under a 100 US dollar budget tracked in `results/SPEND.md`. The workflow arrives with slice 27a. See "Automated model runs" in `PLAN.md`.
+Since Nov 26, 2026, steps that only need a model API (agent runs, judge runs) are not yours any more. They run in a GitHub Actions workflow that uses the repository secrets, under a 100 US dollar budget tracked in `results/SPEND.md`. The workflow is `.github/workflows/model-run.yml` (slice 27a, added Jan 2, 2027); a daily run starts it by pushing a request file, and you do not have to do anything for it. See "Automated model runs" in `PLAN.md`.
 
 Never paste a key into this repository or into a chat. Set keys as environment variables in your own shell.
 

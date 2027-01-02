@@ -1,0 +1,78 @@
+# Runs the one waiting request under runs/requests/ against a model API, and commits what it did.
+# The request format and the rules are in src/agent_eval_harness/model_run.py, the budget in spend.py.
+#
+# Order: reserve the money, push the reservation, then the first call. A job that dies, or is started
+# again, finds the request reserved and does not run it twice. tests/test_model_run_workflow.py checks this file.
+name: model-run
+
+on:
+  push:
+    branches: [autopilot]
+    paths: ["runs/requests/**"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: model-run
+  cancel-in-progress: false
+
+jobs:
+  model-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: autopilot # the branch as it is now, with every reservation made so far
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -e .
+
+      - name: Reserve the waiting request
+        id: reserve
+        run: python -m agent_eval_harness model-run reserve --outputs "$GITHUB_OUTPUT"
+
+      - name: Push the reservation
+        id: reserved
+        if: steps.reserve.outputs.request != ''
+        env:
+          REQUEST: ${{ steps.reserve.outputs.request }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/SPEND.md
+          git commit -m "Model run $REQUEST: reserve"
+          git push origin HEAD:autopilot
+
+      # One step per vendor, so that each run gets one key. exec lets a stopped step reach Python, which then settles.
+      - name: Play on Anthropic
+        if: steps.reserve.outputs.backend == 'anthropic'
+        timeout-minutes: 75
+        env:
+          REQUEST: ${{ steps.reserve.outputs.request }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: exec python -m agent_eval_harness model-run play --request "$REQUEST"
+      - name: Play on OpenAI
+        if: steps.reserve.outputs.backend == 'openai'
+        timeout-minutes: 75
+        env:
+          REQUEST: ${{ steps.reserve.outputs.request }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: exec python -m agent_eval_harness model-run play --request "$REQUEST"
+
+      # Also after a failed run. The daily run may have pushed in the meantime, so rebase and try again.
+      - name: Push the results
+        if: always() && steps.reserved.outcome == 'success'
+        env:
+          REQUEST: ${{ steps.reserve.outputs.request }}
+        run: |
+          git add runs results/SPEND.md
+          git diff --cached --quiet && exit 0
+          git commit -m "Model run $REQUEST: results and spend"
+          for attempt in 1 2 3; do
+            git pull --rebase origin autopilot && git push origin HEAD:autopilot && exit 0
+          done
+          exit 1

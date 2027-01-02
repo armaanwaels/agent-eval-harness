@@ -26,7 +26,7 @@ answers? Four files, each made by one step:
    interface. Each item has a score, or None and the error from
    `judge_relevance`. The file names the sample's sha256 and is refused for
    any other sample. There is no command for this step yet: it needs a model
-   judge (`ModelJudge`) and runs in the model-run workflow (slice 27a).
+   judge (`ModelJudge`) and runs in the model-run workflow (slice 27e).
 4. The calibration result, `results/judge_calibration.json` (`calibrate`).
    An item counts when it has both a human score and a judge score. The
    result keeps every such pair and gives `stats.bootstrap_kappa` on the

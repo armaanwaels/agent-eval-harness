@@ -3,6 +3,8 @@
     python -m agent_eval_harness --version
     python -m agent_eval_harness run   --agent fake:oracle --split splits/v1.json --side heldout --out runs/t.jsonl
     python -m agent_eval_harness score --split splits/v1.json --side heldout --transcripts runs/t.jsonl --out results/r.json
+    python -m agent_eval_harness model-run reserve
+    python -m agent_eval_harness model-run play --request <name>
     python -m agent_eval_harness audit --out results/attack_audit_grader3.json --table results/attack_audit_grader3.md
     python -m agent_eval_harness label-sample --split splits/v1.json --side train --transcripts runs/a.jsonl --n 40 --out labels/sample_v1.json --sheet labels/human_v1.csv
     python -m agent_eval_harness calibrate --sample labels/sample_v1.json --human labels/human_v1.csv --judge-labels labels/judge_v1.json --out results/judge_calibration.json
@@ -28,8 +30,8 @@ paths relative to it.
 files of one split side and writes the sample and a blank labelling sheet.
 `calibrate` reads the sample, the filled sheet and a judge label file made
 for that sample, and writes the agreement result. Formats and the sampling
-rule are in `calibration.py`. Judge label files come from the model-run
-workflow (slice 27a); there is no command that calls a model judge.
+rule are in `calibration.py`. Judge label files will come from a second kind of
+model-run request (slice 27e); there is no command that calls a model judge.
 
 An agent is the scripted fake agent, `fake:<policy>` with a policy from
 `fake_agent.POLICIES`, or a model, `anthropic:<model>` or `openai:<model>`
@@ -43,6 +45,12 @@ latency and cost. It stops at the first call that fails, because a vendor error
 says nothing about the agent: that episode and the tasks after it are not in
 the file, so `score` marks them "not_run".
 
+`model-run` is the paid run of the workflow in `.github/workflows/model-run.yml`.
+`reserve` takes the one waiting request file under `runs/requests/` and writes
+its reservation to `results/SPEND.md`; `--outputs` adds the lines
+`request=<name>` and `backend=<backend>` to a file for the later steps. `play`
+runs the reserved request and settles it. Both are described in `model_run.py`.
+
 `--task` picks tasks of the side by id; give it once per task. They run in the
 order of the split. An id that is not on the side, cannot run offline or is
 given twice is an error.
@@ -55,14 +63,11 @@ import argparse
 import hashlib
 import sys
 import tempfile
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from agent_eval_harness import __version__
 
-from .adapters import AnthropicBackend, OpenAIBackend
 from .audit import AuditError, read_audit, render_audit, run_audit, write_audit
-from .backends import MeteredBackend
 from .calibration import (
     build_sample,
     calibrate,
@@ -75,18 +80,17 @@ from .calibration import (
     write_sample,
     write_sheet,
 )
-from .energy_data import EnergyDataError, build_database, verify_snapshot
+from .energy_data import EnergyDataError
 from .episode import TranscriptFormatError, read_transcripts, run_episode, write_transcripts
 from .fake_agent import POLICIES, ScriptedAgent, make_script
-from .fixture_tools import offline_registry, offline_sources, runnable_offline
-from .model_agent import ModelAgent, first_request
+from .model_agent import first_request
+from .model_run import MODEL_BACKENDS, PRICES, ModelRun, open_tasks, parse_limit, play_reserved, reserve_waiting, usage_path
 from .results import ResultError, build_result, render_summary, write_result
-from .spend import PROJECT_BUDGET, BudgetGuard, estimate_run, usd
+from .spend import PROJECT_BUDGET, estimate_run, usd
 from .splits import SIDES, SplitError, load_side
-from .usage import UsageLedger, read_prices, render_usage, summarize_usage
+from .usage import read_prices, render_usage, summarize_usage
 
 PROG = "agent-eval-harness"
-MODEL_BACKENDS = {"anthropic": AnthropicBackend, "openai": OpenAIBackend}
 
 
 class CommandError(Exception):
@@ -120,6 +124,15 @@ def build_parser():
     run.add_argument("--task", action="append", help="task id; give it once per task (default: every task of the side)")
     run.add_argument("--max-usd", help="the most a model run may cost, in US dollars; needed for a model")
     _side_arguments(run)
+
+    model_run = commands.add_parser("model-run", help="reserve or play a paid run that a request file asks for")
+    stages = model_run.add_subparsers(dest="stage", required=True)
+    first = stages.add_parser("reserve", help="reserve the waiting request in results/SPEND.md; makes no call")
+    first.add_argument("--outputs", type=Path, help="file to add request=<name> and backend=<backend> to")
+    second = stages.add_parser("play", help="run a reserved request and settle it; costs money")
+    second.add_argument("--request", required=True, help="name of the request, its file name without .yaml")
+    for stage in (first, second):
+        stage.add_argument("--root", type=Path, default=Path.cwd(), help="repository folder (default: current folder)")
 
     score = commands.add_parser("score", help="grade a transcript file and write a result file")
     score.add_argument("--transcripts", type=Path, required=True, help="transcript file written by run")
@@ -197,81 +210,66 @@ def _limit(text, kind):
         if text is not None:
             raise CommandError("--max-usd is only for a model; the fake agent costs nothing")
         return None
-    try:
-        limit = Decimal(text or "")
-    except InvalidOperation:
-        limit = Decimal(0)
-    if not limit.is_finite() or not 0 < limit <= PROJECT_BUDGET:
+    limit = parse_limit(text or "")
+    if limit is None:
         raise CommandError(f"a model run needs --max-usd, an amount above 0 and up to {PROJECT_BUDGET}")
     return limit
 
 
-def _pick(tasks, asked):
-    """The tasks with the ids in `asked`, in the order of `tasks`. All of them when nothing is asked for."""
-    if asked is None:
-        return tasks
-    known = {task.id for task in tasks}
-    for task_id in asked:
-        if task_id not in known:
-            raise CommandError(f"task {task_id} is not on this side, or has no offline data")
-        if asked.count(task_id) > 1:
-            raise CommandError(f"task {task_id} is given twice")
-    return [task for task in tasks if task.id in asked]
+def _show_usage(model_run, prices, path):
+    print(render_usage(summarize_usage(model_run.ledger.entries, prices)))
+    print(f"wrote {path}")
+    if model_run.stopped:
+        raise CommandError(model_run.stopped)
 
 
 def _run(args):
     kind, choice = _parse_agent(args.agent)
     limit = _limit(args.max_usd, kind)
-    usage_path = None if kind == "fake" else args.out.with_suffix(".usage.jsonl")
-    for path in (args.out, usage_path):
-        if path is not None and path.exists():
+    for path in (args.out,) if kind == "fake" else (args.out, usage_path(args.out)):
+        if path.exists():
             raise CommandError(f"{path} already exists")
-    if usage_path is not None:
-        prices = read_prices(args.root / "config" / "prices.yaml")
+    model_run = None
+    if kind != "fake":
+        prices = read_prices(args.root / PRICES)
         if (kind, choice) not in prices:
             raise CommandError(f"no price for {kind}/{choice} in config/prices.yaml")
         backend = MODEL_BACKENDS[kind](choice)
-    side = load_side(args.side, args.split, args.root)
-    data = args.root / "data"
-    csv_path = data / "energy" / "owid_energy.csv"
-    verify_snapshot(csv_path)
-    sources = offline_sources(data)
-    runnable = [task for task in side.tasks if runnable_offline(task, sources)]
-    skipped = [task.id for task in side.tasks if task not in runnable]
-    if not runnable:
-        raise CommandError(f"no task on the {side.side} side can run with the committed data")
-    runnable = _pick(runnable, args.task)
-    done, stopped = 0, None
-
-    def episodes():
-        nonlocal done, stopped
-        for task in runnable:
-            agent = ScriptedAgent(make_script(task, choice, registry)) if kind == "fake" else ModelAgent(guard)
-            episode = run_episode(task, agent, registry)
-            if usage_path is not None and episode.end_reason == "agent_error":
-                stopped = f"stopped at {task.id}: {agent.failure}"
-                return
-            yield episode
-            done += 1
-
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = Path(tmp) / "energy.sqlite"
-        build_database(csv_path, db_path)
-        registry = offline_registry(data, db_path)
-        if usage_path is not None:
-            estimate = estimate_run([first_request(task, registry) for task in runnable], prices, kind, choice)
-            ledger = UsageLedger(usage_path)
-            guard = BudgetGuard(MeteredBackend(backend, ledger), prices, limit)
-            print(f"estimate {usd(estimate)} USD for {len(runnable)} tasks, limit {usd(limit)} USD", flush=True)
-        write_transcripts(args.out, episodes())
+    with open_tasks(args.root, args.split, args.side, args.task) as (side, tasks, registry):
+        if kind == "fake":
+            agents = ((task, ScriptedAgent(make_script(task, choice, registry))) for task in tasks)
+            write_transcripts(args.out, (run_episode(task, agent, registry) for task, agent in agents))
+        else:
+            estimate = estimate_run([first_request(task, registry) for task in tasks], prices, kind, choice)
+            model_run = ModelRun(backend, prices, limit, args.out)
+            print(f"estimate {usd(estimate)} USD for {len(tasks)} tasks, limit {usd(limit)} USD", flush=True)
+            model_run.play(tasks, registry)
+    done = len(tasks) if model_run is None else model_run.done
     print(f"ran {done} of {len(side.tasks)} tasks on split v{side.split_version} {side.side}; wrote {args.out}")
+    skipped = [task.id for task in side.tasks if task not in tasks]
     if skipped and args.task is None:
         print("not run, no offline data for their sources: " + ", ".join(skipped))
-    if usage_path is not None:
-        print(render_usage(summarize_usage(ledger.entries, prices)))
-        print(f"wrote {usage_path}")
-    if stopped:
-        raise CommandError(stopped)
+    if model_run is not None:
+        _show_usage(model_run, prices, usage_path(args.out))
+    return 0
+
+
+def _model_run(args):
+    if args.stage == "play":
+        model_run = play_reserved(args.root, args.request)
+        print(f"ran {model_run.done} tasks of request {args.request}, {usd(model_run.guard.spent)} USD counted")
+        _show_usage(model_run, read_prices(args.root / PRICES), f"runs/{args.request}.jsonl and its ledger")
+        return 0
+    reserved = reserve_waiting(args.root)
+    if reserved is None:
+        print("no request is waiting")
+        return 0
+    request, estimate, amount = reserved
+    print(f"reserved {usd(amount)} USD for request {request.name}: {len(request.tasks)} tasks on {request.backend}/"
+          f"{request.model}, estimate {usd(estimate)} USD, limit {usd(request.max_usd)} USD")
+    if args.outputs is not None:
+        with args.outputs.open("a", encoding="utf-8") as out:
+            out.write(f"request={request.name}\nbackend={request.backend}\n")
     return 0
 
 
@@ -319,7 +317,8 @@ def main(argv=None):
     if args.version:
         print(f"{PROG} {__version__}")
         return 0
-    commands = {"run": _run, "score": _score, "audit": _audit, "label-sample": _label_sample, "calibrate": _calibrate}
+    commands = {"run": _run, "model-run": _model_run, "score": _score, "audit": _audit, "label-sample": _label_sample,
+                "calibrate": _calibrate}
     if args.command not in commands:
         parser.print_help()
         return 0
